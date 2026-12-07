@@ -1,0 +1,49 @@
+/* DOSE Capsule logo: sizing on each surface + pixel motion. Imported after vivid.css. */
+.dose-logo { display: block; width: auto; height: 32px; overflow: visible; flex: none; }
+.dose-logo .dl-px { transform-box: fill-box; transform-origin: center; animation: dl-in 0.7s var(--ease-spring, cubic-bezier(.34,1.56,.64,1)) backwards; animation-delay: calc(var(--i) * 55ms + 0.15s); }
+.dose-logo .dl-cap { transform-box: fill-box; transform-origin: center; animation: dl-cap 0.6s var(--ease-out, ease-out) backwards; }
+@keyframes dl-in { from { opacity: 0; transform: translate(-14px, 0) scale(0.2); } }
+@keyframes dl-cap { from { opacity: 0; transform: translateX(10px); } }
+@keyframes dl-drift { 0%, 100% { transform: none; } 50% { transform: translate(3px, -2px) scale(1.12); } }
+.mk-logo:hover .dl-px, .op-brand:hover .dl-px, .dose-logo.stage-logo .dl-px:nth-child(n+8) { animation: dl-drift 2.4s ease-in-out infinite; animation-delay: calc(var(--i) * -0.3s); }
+
+/* landing */
+.mk-logo { gap: 12px; }
+.mk-logo .dose-logo { height: 40px; margin-left: -6px; }
+.mk-logo > small { display: block; padding-left: 12px; border-left: 1px solid rgba(255,255,255,0.18); font: 500 12px/1.3 var(--font-body); opacity: 0.65; max-width: 22ch; }
+.mk-foot .mk-logo .dose-logo { height: 44px; }
+@media (max-width: 560px) { .mk-nav .mk-logo > small { display: none; } .mk-logo .dose-logo { height: 36px; } }
+
+/* sign-in stage (DOSE itself, no company yet) */
+.stage .stage-logo { height: 84px; margin-left: -10px; filter: drop-shadow(0 10px 30px rgba(0,0,0,0.25)); }
+.stage.is-dose h1 { max-width: 16ch; }
+.stage .by { display: inline-flex; align-items: center; }
+@media (max-width: 800px) { .stage .stage-logo { height: 60px; } }
+
+/* "Powered by DOSE" */
+.dose-by { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.dose-by .dose-logo { height: 2.3em; margin: -0.6em -0.15em -0.6em -0.2em; }
+.dose-by .dl-px { animation: none; }
+.rail .org small .dose-by .dose-logo { height: 22px; }
+.ob-org small .dose-by { opacity: 0.9; }
+
+/* DOSE mark inside white company tiles (company has no logo and is DOSE itself) */
+.mark > .dose-logo.dl-mark, .topmark > .dose-logo.dl-mark { width: 88%; height: 88%; }
+
+/* chat onboarding */
+.ob-org .ob-dose { height: 38px; margin-left: -6px; }
+.ob-org:has(.ob-dose) strong { display: none; }
+@media (max-width: 560px) { .ob-org .ob-dose { height: 32px; } }
+.ob-av.dose { background: var(--night, #16123F); box-shadow: 0 4px 12px rgba(22,18,63,0.25); }
+.ob-av.dose .dose-logo { width: 26px; height: 26px; }
+.ob-av.dose .dl-px { animation: none; }
+
+/* operator console */
+.op-login form .form-logo { height: 44px; margin: -4px 0 14px -6px; }
+.rail .op-brand { display: flex; align-items: center; gap: 10px; height: 64px; padding: 0 16px; flex: none; }
+.rail .op-brand .dose-logo { height: 36px; margin-left: -4px; }
+.rail .op-brand small { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: rgba(255,255,255,0.55); padding-left: 10px; border-left: 1px solid rgba(255,255,255,0.18); }
+
+@media (prefers-reduced-motion: reduce) { .dose-logo .dl-px, .dose-logo .dl-cap { animation: none !important; } }
+
+.mk-foot-legal { grid-column: 1 / -1; font-size: 13px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); }

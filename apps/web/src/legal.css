@@ -1,0 +1,24 @@
+/* Policy pages (Terms, Privacy, Refunds, Delivery, Contact) */
+.lg { min-height: 100vh; display: flex; flex-direction: column; background: var(--canvas); color: var(--ink); }
+.lg-wrap { max-width: 820px; margin: 0 auto; padding-left: 24px; padding-right: 24px; width: 100%; }
+.lg-nav { background: var(--night, #16123F); }
+.lg-nav .lg-wrap { max-width: 1180px; display: flex; align-items: center; justify-content: space-between; height: 64px; }
+.lg-nav .dose-logo { height: 38px; margin-left: -6px; }
+.lg-signin { color: #fff; font-weight: 600; font-size: 14px; text-decoration: none; opacity: 0.9; }
+.lg-main { flex: 1; padding-top: 44px; padding-bottom: 56px; }
+.lg-main h1 { font: 750 clamp(28px, 4vw, 38px)/1.1 var(--font-head); letter-spacing: -0.8px; }
+.lg-date { color: var(--ink-3); font-size: 13.5px; margin: 8px 0 28px; }
+.lg-body { background: var(--surface); border: 1px solid var(--rule); border-radius: 18px; padding: 8px 30px 26px; box-shadow: var(--shadow); }
+.lg-body h2 { font: 650 18px var(--font-head); margin: 26px 0 8px; }
+.lg-body p, .lg-body li { font-size: 15.5px; line-height: 1.65; color: var(--ink-2); }
+.lg-body p { margin: 8px 0; }
+.lg-body ul { margin: 8px 0; padding-left: 22px; }
+.lg-body li + li { margin-top: 6px; }
+.lg-body a { color: var(--brand); }
+.lg-body strong { color: var(--ink); }
+.lg-foot { background: #0d0a26; color: rgba(255,255,255,0.7); padding: 26px 0; font-size: 14px; }
+.lg-foot nav { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 10px; }
+.lg-foot a { color: rgba(255,255,255,0.75); text-decoration: none; }
+.lg-foot a:hover, .lg-foot a.on { color: #fff; }
+.lg-foot p { color: rgba(255,255,255,0.45); font-size: 13px; }
+@media (max-width: 640px) { .lg-body { padding: 4px 18px 20px; border-radius: 14px; } .lg-wrap { padding-left: 16px; padding-right: 16px; } }

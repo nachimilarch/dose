@@ -1,0 +1,131 @@
+import express from 'express';
+import helmet from 'helmet';
+import cors from 'cors';
+import { config } from './config.js';
+import authRoutes from './routes/auth.js';
+import account from './routes/account.js';
+import { settings, publicLogo } from './routes/settings.js';
+import products from './routes/products.js';
+import detailing from './routes/detailing.js';
+import users from './routes/users.js';
+import doctors from './routes/doctors.js';
+import visitFlow from './routes/visitFlow.js';
+import items from './routes/items.js';
+import chemistCalls from './routes/chemistCalls.js';
+import coverage from './routes/coverage.js';
+import expenseExtras from './routes/expenseExtras.js';
+import rollup from './routes/rollup.js';
+import home from './routes/home.js';
+import onboarding from './routes/onboarding.js';
+import field from './routes/field.js';
+import masters from './routes/masters.js';
+import planning from './routes/planning.js';
+import rcpa from './routes/rcpa.js';
+import campaigns from './routes/campaigns.js';
+import reassign from './routes/reassign.js';
+import reports from './routes/reports.js';
+import tracking from './routes/tracking.js';
+import stock from './routes/stock.js';
+import invoicing from './routes/invoicing.js';
+import collections from './routes/collections.js';
+import distReports from './routes/distReports.js';
+import secondary from './routes/secondary.js';
+import hr from './routes/hr.js';
+import notifications from './routes/notifications.js';
+import ai from './routes/ai.js';
+import summary from './routes/summary.js';
+import platformRoutes from './routes/platform.js';
+import exportRoutes from './routes/export.js';
+import billing, { razorpayWebhook } from './routes/billing.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export function createApp() {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      // blob: lets the web app show protected detailing images it fetched with the login token.
+      contentSecurityPolicy: {
+        directives: {
+          'img-src': ["'self'", 'data:', 'blob:', 'https://*.razorpay.com'],
+          // Razorpay Checkout (card/UPI/netbanking window)
+          'script-src': ["'self'", 'https://checkout.razorpay.com'],
+          'frame-src': ["'self'", 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
+          'connect-src': ["'self'", 'https://api.razorpay.com', 'https://lumberjack.razorpay.com'],
+        },
+      },
+    })
+  );
+
+  const origins = config.ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean);
+  app.use(
+    cors({
+      origin: (origin, cb) => (!origin || origins.includes(origin) ? cb(null, true) : cb(new Error('Origin not allowed'))),
+      allowedHeaders: ['Content-Type', 'Authorization'],
+    })
+  );
+  // Webhook first: it needs the raw body for signature checking.
+  app.post('/api/webhooks/razorpay', express.raw({ type: '*/*', limit: '1mb' }), razorpayWebhook);
+  app.use(express.json({ limit: '200kb' }));
+
+  app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
+  app.use('/api', authRoutes);
+  app.use('/api', account);
+  // These two carry their own auth; routers mounted below apply company auth to every /api path, so they must come first.
+  app.use('/api', platformRoutes);
+  app.use('/api', exportRoutes);
+  app.use('/api', publicLogo);
+  app.use('/api', settings);
+  app.use('/api', products);
+  app.use('/api', detailing);
+  app.use('/api', users);
+  app.use('/api', doctors);
+  app.use('/api', visitFlow);
+  app.use('/api', items);
+  app.use('/api', chemistCalls);
+  app.use('/api', coverage);
+  app.use('/api', expenseExtras);
+  app.use('/api', rollup);
+  app.use('/api', home);
+  app.use('/api', onboarding);
+  app.use('/api', field);
+  app.use('/api', masters);
+  app.use('/api', planning);
+  app.use('/api', rcpa);
+  app.use('/api', campaigns);
+  app.use('/api', reassign);
+  app.use('/api', reports);
+  app.use('/api', tracking);
+  app.use('/api', stock);
+  app.use('/api', invoicing);
+  app.use('/api', collections);
+  app.use('/api', distReports);
+  app.use('/api', secondary);
+  app.use('/api', hr);
+  app.use('/api', notifications);
+  app.use('/api', ai);
+  app.use('/api', summary);
+  app.use('/api', billing);
+
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+
+  // Serve the built web app (apps/web/dist) from the same server, with SPA fallback.
+  const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
+  if (fs.existsSync(path.join(webDist, 'index.html'))) {
+    app.use(express.static(webDist, { index: false, maxAge: '1h' }));
+    app.get('/{*splat}', (req, res) => res.sendFile(path.join(webDist, 'index.html')));
+  }
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) => {
+    if (err.name === 'MulterError') return res.status(400).json({ error: `Upload problem: ${err.message}` });
+    if (err.message === 'Origin not allowed') return res.status(403).json({ error: err.message });
+    if (err.name === 'BookError' || err.constructor?.name === 'BookError') return res.status(err.status).json({ error: err.message, ...(err.shortfall && { shortfall: err.shortfall }), ...(err.code && { code: err.code }) });
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
+    console.error(err);
+    res.status(500).json({ error: 'Something went wrong' });
+  });
+  return app;
+}

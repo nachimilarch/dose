@@ -1,0 +1,67 @@
+/* DOSE marketing navbar (2026-12-05). Loaded last; overrides the .mk-nav rules in styles.css, vivid.css and logo.css. */
+
+html:has(.mk) { scroll-padding-top: 84px; }
+@media (prefers-reduced-motion: no-preference) { html:has(.mk) { scroll-behavior: smooth; } }
+
+/* Bar: solid night at the top so it joins the hero (it was see-through over the white page, which turned it grey), glassy once scrolled */
+.mk-nav { background: #120e34; border-bottom: 1px solid transparent; transition: background 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease; }
+.mk-nav.is-scrolled { background: rgba(18, 14, 52, 0.95); backdrop-filter: saturate(160%) blur(16px); -webkit-backdrop-filter: saturate(160%) blur(16px); border-bottom-color: rgba(255,255,255,0.06); box-shadow: 0 10px 30px rgba(10, 8, 30, 0.28); }
+.mk-nav::after { opacity: 0.55; transition: opacity 0.25s ease; }
+.mk-nav.is-scrolled::after { opacity: 0.9; }
+.mk-nav-in { height: 76px; gap: 28px; transition: height 0.25s ease; }
+.mk-nav.is-scrolled .mk-nav-in { height: 64px; }
+
+/* Logo: bigger, brighter capsule on the dark bar */
+.mk-nav .mk-logo { gap: 14px; color: #fff; border-radius: 12px; }
+.mk-nav .mk-logo .dose-logo { height: 46px; margin-left: -8px; filter: drop-shadow(0 4px 14px rgba(143, 134, 240, 0.35)); transition: height 0.25s ease; }
+.mk-nav.is-scrolled .mk-logo .dose-logo { height: 40px; }
+.mk-nav .mk-logo .dose-logo stop:first-child { stop-color: #C9C3FF; }
+.mk-nav .mk-logo .dose-logo stop:last-child { stop-color: #8F86F0; }
+.mk-nav .mk-logo > small { font: 500 12.5px/1.3 var(--font-body); color: rgba(255,255,255,0.72); opacity: 1; border-left-color: rgba(255,255,255,0.22); white-space: nowrap; }
+
+/* Links: soft pills with a clear current-section state */
+.mk-nav nav { gap: 18px; }
+.mk-nav-links { display: flex; align-items: center; gap: 2px; }
+.mk-nav nav .mk-nav-links a { padding: 8px 14px; border-radius: 999px; font-size: 15px; font-weight: 500; color: rgba(255,255,255,0.78); opacity: 1; transition: background 0.18s ease, color 0.18s ease; }
+.mk-nav nav .mk-nav-links a::after { display: none; }
+.mk-nav nav .mk-nav-links a:hover { color: #fff; background: rgba(255,255,255,0.08); }
+.mk-nav nav .mk-nav-links a.is-active { color: #fff; background: rgba(255,255,255,0.12); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08); }
+
+.mk-nav-cta { display: flex; align-items: center; gap: 10px; }
+.mk-nav nav .mk-btn { min-height: 42px; padding: 0 18px; font-size: 14.5px; border-radius: 12px; }
+.mk-btn-line { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.28); }
+.mk-btn-line:hover { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.5); }
+.mk-nav nav .mk-btn-accent svg { transition: transform 0.18s ease; }
+.mk-nav nav .mk-btn-accent:hover svg { transform: translateX(3px); }
+
+.mk-nav a:focus-visible, .mk-nav button:focus-visible { outline: 2px solid #F8C008; outline-offset: 3px; }
+
+/* Between phone and desktop: keep everything on one line */
+@media (max-width: 1040px) and (min-width: 861px) {
+  .mk-nav .mk-logo > small { display: none; }
+  .mk-nav nav .mk-nav-links a { padding: 8px 10px; }
+}
+
+/* Phone / tablet menu */
+.mk-nav-scrim { display: none; }
+@media (max-width: 860px) {
+  .mk-nav-in, .mk-nav.is-scrolled .mk-nav-in { height: 64px; }
+  .mk-nav .mk-logo .dose-logo, .mk-nav.is-scrolled .mk-logo .dose-logo { height: 40px; }
+  .mk-burger { width: 44px; height: 44px; border-radius: 12px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.16); transition: background 0.18s ease; }
+  .mk-burger:hover, .mk-nav.is-open .mk-burger { background: rgba(255,255,255,0.12); }
+
+  .mk-nav nav { display: flex; position: absolute; top: 100%; left: 0; right: 0; flex-direction: column; align-items: stretch; gap: 14px; padding: 12px 16px 20px; background: #120e34; border-bottom: 1px solid rgba(255,255,255,0.08); border-radius: 0 0 22px 22px; box-shadow: 0 24px 40px rgba(10, 8, 30, 0.45); visibility: hidden; opacity: 0; transform: translateY(-8px); transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s linear 0.2s; max-height: calc(100dvh - 64px); overflow-y: auto; }
+  .mk-nav nav.open { display: flex; visibility: visible; opacity: 1; transform: none; transition: opacity 0.2s ease, transform 0.2s ease, visibility 0s; }
+  .mk-nav-links { flex-direction: column; align-items: stretch; gap: 2px; }
+  .mk-nav nav .mk-nav-links a { padding: 14px 14px; border: 0; border-radius: 12px; font-size: 17px; font-weight: 600; }
+  .mk-nav-cta { display: grid; grid-template-columns: 1fr 1.4fr; gap: 10px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); }
+  .mk-nav nav .mk-btn { margin-top: 0; min-height: 50px; font-size: 15.5px; }
+  .mk-nav-scrim { display: block; position: fixed; inset: 0; z-index: 29; background: rgba(10, 8, 30, 0.55); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+  body.mk-menu-lock { overflow: hidden; }
+}
+@media (max-width: 380px) {
+  .mk-nav-cta { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-nav .mk-logo .dose-logo { transition: none; }
+}

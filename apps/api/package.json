@@ -1,0 +1,35 @@
+{
+  "name": "cipher-saas-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "migrate:platform": "node scripts/migrate-platform.js",
+    "migrate:tenants": "node scripts/migrate-tenants.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "backup": "node scripts/backup-tenants.js",
+    "restore": "node scripts/restore-tenant.js",
+    "create-platform-admin": "node scripts/create-platform-admin.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "csv-parse": "^5.6.0",
+    "dotenv": "^16.4.5",
+    "exceljs": "^4.4.0",
+    "express": "^5.1.0",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^2.0.2",
+    "mysql2": "^3.11.0",
+    "nodemailer": "^7.0.13",
+    "tar": "^7.5.22",
+    "zod": "^3.23.8"
+  }
+}

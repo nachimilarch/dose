@@ -1,0 +1,4 @@
+Product_Code,Product_Name,Packaging,HSN_Code,GST,PTS,PTR,MRP
+CZ-10,Cetrizen 10mg,10x10,30049099,12,42.50,47.00,62.00
+AM-500,Amoxiclav 500,1x10,30042019,12,118.00,130.00,165.00
+BAD-1,Broken Row,,,,not-a-number,,

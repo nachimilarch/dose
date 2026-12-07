@@ -1,0 +1,8 @@
+{
+  "appId": "in.milarch.dose",
+  "appName": "DOSE",
+  "webDir": "www",
+  "backgroundColor": "#16123F",
+  "server": { "url": "https://dose.milarch.in", "cleartext": false, "androidScheme": "https", "errorPath": "offline.html", "allowNavigation": ["dose.milarch.in"] },
+  "android": { "allowMixedContent": false }
+}

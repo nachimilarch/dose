@@ -1,0 +1,111 @@
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
+import { platform } from '../db/platform.js';
+import { getTenant } from '../db/tenants.js';
+import { provisionOrganization, slugify, ProvisionError } from '../provisioning/provision.js';
+import { signToken, requireAuth } from '../middleware/auth.js';
+import { orgAddonCodes } from '../billing/pricing.js';
+import { orgInSetup } from '../middleware/auth.js';
+import { config } from '../config.js';
+import { sendVerification } from './account.js';
+
+const router = Router();
+
+const limiter = (max, windowMs = 15 * 60 * 1000) =>
+  rateLimit({ windowMs, limit: max, standardHeaders: true, legacyHeaders: false, skip: () => process.env.NODE_ENV === 'test' });
+
+const signupSchema = z.object({
+  companyName: z.string().trim().min(2).max(150),
+  companyCode: z.string().trim().toLowerCase().optional(),
+  adminName: z.string().trim().min(2).max(100),
+  adminUsername: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,50}$/, 'Username: 3-50 letters, digits, . _ -'),
+  adminEmail: z.string().trim().toLowerCase().email().max(190),
+  password: z.string().min(10, 'Password must be at least 10 characters').max(128),
+});
+
+// Public: a company registers itself. Phase 2 adds email verification before provisioning.
+router.post('/signup', limiter(10, 60 * 60 * 1000), async (req, res) => {
+  const body = signupSchema.safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
+  const d = body.data;
+  try {
+    const org = await provisionOrganization({
+      name: d.companyName,
+      slug: d.companyCode || slugify(d.companyName),
+      adminName: d.adminName,
+      adminUsername: d.adminUsername,
+      adminEmail: d.adminEmail,
+      adminPassword: d.password,
+      setup: config.ONBOARDING_REQUIRED,
+    });
+    // Not awaited on purpose: signup must not wait on (or fail because of) the mail server.
+    sendVerification({ orgId: org.id, orgName: d.companyName, username: d.adminUsername, fullName: d.adminName, email: d.adminEmail }).catch((e) => console.error('[signup] verification mail:', e.message));
+    res.status(201).json({ company: org, message: 'Company created. Check your email to verify your address, then sign in.' });
+  } catch (e) {
+    if (e instanceof ProvisionError) return res.status(e.status).json({ error: e.message });
+    throw e;
+  }
+});
+
+const loginSchema = z.object({
+  company: z.string().trim().toLowerCase().min(1),
+  username: z.string().trim().toLowerCase().min(1),
+  password: z.string().min(1).max(128),
+});
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
+
+router.post('/auth/login', limiter(30), async (req, res) => {
+  const body = loginSchema.safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: 'Company, username and password are required' });
+  const { company, username, password } = body.data;
+
+  const [[org]] = await platform.query("SELECT id FROM organizations WHERE slug = ? AND status = 'active'", [company]);
+  const tenant = org ? await getTenant(org.id) : null;
+  let user = null;
+  if (tenant) {
+    const [rows] = await tenant.db.query('SELECT id, username, full_name, role, status, password_hash FROM users WHERE username = ?', [username]);
+    user = rows[0] || null;
+  }
+  // Always run bcrypt so response time doesn't reveal whether the company/user exists.
+  const ok = await bcrypt.compare(password, user?.password_hash || DUMMY_HASH);
+  if (!user || !ok || user.status !== 'active') return res.status(401).json({ error: 'Invalid company, username or password' });
+
+  res.json({
+    token: signToken(user, org.id),
+    user: { id: user.id, username: user.username, fullName: user.full_name, role: user.role },
+    company: { id: org.id, slug: company },
+  });
+});
+
+router.get('/auth/me', requireAuth, async (req, res) => {
+  const [[d]] = await platform.query('SELECT email, email_verified_at FROM user_directory WHERE org_id = ? AND username = ?', [req.org.id, req.user.username]);
+  res.json({
+    user: req.user,
+    company: { id: req.org.id, slug: req.org.slug, name: req.org.name },
+    email: d?.email ?? null,
+    impersonating: req.impersonator ?? null,
+    emailVerified: d?.email ? !!d.email_verified_at : null, // null = no email on file
+    addons: await orgAddonCodes(req.org.id), // paid add-ons switched on: 'billing', 'payslips'
+    setupPending: await orgInSetup(req.org.id), // true until the admin finishes setup and the free trial starts
+  });
+});
+
+// Public: lets the login screen show the company's logo and colours.
+router.get('/public/branding/:slug', async (req, res) => {
+  const [[org]] = await platform.query("SELECT id, slug, name FROM organizations WHERE slug = ? AND status = 'active'", [req.params.slug.toLowerCase()]);
+  const tenant = org ? await getTenant(org.id) : null;
+  if (!tenant) return res.status(404).json({ error: 'Company not found' });
+  const [rows] = await tenant.db.query("SELECT `key`, value FROM settings WHERE `key` IN ('company_name','logo_path','primary_color','accent_color','tagline')");
+  const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  res.json({
+    name: s.company_name || org.name,
+    tagline: s.tagline || null,
+    primaryColor: s.primary_color || '#5B52A3',
+    accentColor: s.accent_color || '#E81858',
+    logoUrl: s.logo_path ? `/api/public/logo/${org.slug}` : null,
+  });
+});
+
+export default router;

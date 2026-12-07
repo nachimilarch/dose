@@ -1,0 +1,26 @@
+// Test environment: set BEFORE the app's config module loads.
+Object.assign(process.env, {
+  NODE_ENV: 'test',
+  PLATFORM_DB_HOST: '127.0.0.1',
+  PLATFORM_DB_NAME: 'cipher_platform_test',
+  PLATFORM_DB_USER: process.env.TEST_DB_USER || 'cipher_admin',
+  PLATFORM_DB_PASSWORD: process.env.TEST_DB_PASSWORD || 'devpass',
+  PROVISIONER_USER: process.env.TEST_DB_USER || 'cipher_admin',
+  PROVISIONER_PASSWORD: process.env.TEST_DB_PASSWORD || 'devpass',
+  TENANT_DB_USER_HOST: '127.0.0.1',
+  MASTER_KEY: '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff',
+  JWT_SECRET: 'test-secret-test-secret-test-secret-test-secret',
+  BACKUP_DIR: '/tmp/cipher-saas-test-backups',
+  STORAGE_DIR: '/tmp/cipher-saas-test-storage',
+  ALLOWED_ORIGINS: 'http://localhost:5173',
+  RAZORPAY_KEY_ID: 'rzp_test_key',
+  RAZORPAY_KEY_SECRET: 'rzp_test_secret',
+  RAZORPAY_WEBHOOK_SECRET: 'whsec_test',
+  RAZORPAY_PLAN_ID: 'plan_test123',
+  RAZORPAY_API_BASE: 'http://127.0.0.1:18999/v1',
+  SELLER_NAME: 'Milarch Tech',
+  SELLER_GSTIN: '29ABCDE1234F1Z5',
+  // Most suites sign up and go straight to work; onboarding.test.js switches setup back on.
+  ONBOARDING_REQUIRED: 'false',
+  TRIAL_SEATS: '10',
+});
