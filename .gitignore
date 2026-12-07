@@ -18,3 +18,4 @@ apps/mobile/android/app/build/
 apps/mobile/android/build/
 apps/mobile/android/.gradle/
 *.apk
+_removed-from-cipher2.0/
