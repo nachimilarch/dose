@@ -45,6 +45,46 @@ function AddUser({ users, onDone, onClose }: { users: U[]; onDone: () => void; o
   );
 }
 
+function EditUser({ user, users, self, onDone, onClose }: { user: U; users: U[]; self: boolean; onDone: () => void; onClose: () => void }) {
+  const toast = useToast();
+  // The picker holds one manager. Someone with several keeps them all unless a different choice is made.
+  const initialManager = user.manager_ids.length > 1 ? 'keep' : String(user.manager_ids[0] ?? '');
+  const [f, setF] = useState({ fullName: user.full_name, password: '', role: user.role as string, designation: user.designation ?? '', email: user.email ?? '', phone: user.phone ?? '', managerId: initialManager });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((s) => ({ ...s, [k]: e.target.value }));
+  const managers = users.filter((u) => u.id !== user.id && ((u.status === 'active' && u.role !== 'L1') || user.manager_ids.includes(u.id)));
+
+  async function submit(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setError('');
+    try {
+      await api(`/users/${user.id}`, { method: 'PUT', json: { fullName: f.fullName, role: f.role, designation: f.designation, email: f.email, phone: f.phone, managerIds: f.managerId === initialManager ? undefined : f.managerId ? [Number(f.managerId)] : [], password: f.password || undefined } });
+      toast(`${f.fullName} updated`); onDone();
+    } catch (err) { setError(errMsg(err)); } finally { setBusy(false); }
+  }
+  return (
+    <Modal title="Edit team member" onClose={onClose} footer={<><button className="btn" type="button" onClick={onClose}>Cancel</button><button className="btn primary" form="user-edit-form" disabled={busy}>Save changes</button></>}>
+      <form id="user-edit-form" onSubmit={submit}>
+        <div className="row">
+          <Field label="Full name"><input className="input" value={f.fullName} onChange={set('fullName')} required minLength={2} /></Field>
+          <Field label="Username" hint="Cannot be changed"><input className="input" value={user.username} disabled /></Field>
+        </div>
+        {!self && <Field label="New password" hint="Leave blank to keep the current one. At least 10 characters; setting it signs them out."><input className="input" type="password" value={f.password} onChange={set('password')} minLength={10} autoComplete="new-password" /></Field>}
+        <div className="row">
+          <Field label="Role" hint={self ? 'You cannot change your own role' : undefined}><select className="input" value={f.role} onChange={set('role')} disabled={self}>{(Object.keys(ROLE) as U['role'][]).map((r) => <option key={r} value={r}>{ROLE[r]}</option>)}</select></Field>
+          <Field label="Reports to"><select className="input" value={f.managerId} onChange={set('managerId')}>{initialManager === 'keep' && <option value="keep">{user.manager_ids.map((id) => users.find((u) => u.id === id)?.full_name ?? '–').join(', ')}</option>}<option value="">No one</option>{managers.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}</select></Field>
+        </div>
+        <div className="row">
+          <Field label="Designation"><input className="input" value={f.designation} onChange={set('designation')} /></Field>
+          <Field label="Phone"><input className="input" value={f.phone} onChange={set('phone')} inputMode="tel" /></Field>
+        </div>
+        <Field label="Email"><input className="input" type="email" value={f.email} onChange={set('email')} /></Field>
+        {error && <p className="error-text" role="alert">{error}</p>}
+      </form>
+    </Modal>
+  );
+}
+
 export function Team() {
   const { me } = useAuth();
   const toast = useToast();
@@ -52,6 +92,7 @@ export function Team() {
   const [users, setUsers] = useState<U[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [editing, setEditing] = useState<U | null>(null);
   const load = useCallback(() => api<U[]>('/users').then(setUsers).catch((e) => toast(errMsg(e), true)), [toast]);
   useEffect(() => { load(); }, [load]);
 
@@ -78,7 +119,7 @@ export function Team() {
             <tr key={u.id}><td><strong>{u.full_name}</strong><div className="muted" style={{ fontSize: 13 }}>{u.designation ?? ''}</div></td><td>{u.username}</td><td>{ROLE[u.role]}</td>
               <td>{u.manager_ids.length ? u.manager_ids.map(nameOf).join(', ') : '–'}</td>
               <td><span className={`tag${u.status === 'active' ? '' : ' off'}`}>{u.status === 'active' ? 'Active' : 'Inactive'}</span></td>
-              <td className="r nowrap">{isAdmin && u.id !== me?.user.id && (u.status === 'active' ? <button className="btn quiet danger" onClick={() => setStatus(u, 'inactive')}>Deactivate</button> : <button className="btn quiet" onClick={() => setStatus(u, 'active')}>Reactivate</button>)}{isAdmin && u.id !== me?.user.id && <button className="btn quiet danger" onClick={() => remove(u)} aria-label={`Remove ${u.full_name}`}>Remove</button>}</td></tr>))}</tbody></table>
+              <td className="r nowrap">{isAdmin && <button className="btn quiet" onClick={() => setEditing(u)} aria-label={`Edit ${u.full_name}`}>Edit</button>}{isAdmin && u.id !== me?.user.id && (u.status === 'active' ? <button className="btn quiet danger" onClick={() => setStatus(u, 'inactive')}>Deactivate</button> : <button className="btn quiet" onClick={() => setStatus(u, 'active')}>Reactivate</button>)}{isAdmin && u.id !== me?.user.id && <button className="btn quiet danger" onClick={() => remove(u)} aria-label={`Remove ${u.full_name}`}>Remove</button>}</td></tr>))}</tbody></table>
       </section>
       {importing && <ImportDialog path="users" noun="team member" onClose={() => setImporting(false)} onDone={load}
         intro="Upload a .csv or .xlsx file (up to 100 people). Role is L1, L2, L3 or admin; manager is the username of their manager. Leave password blank to generate one. Existing usernames are never changed."
@@ -88,6 +129,7 @@ export function Team() {
             <p className="muted">They are shown only once. Give each person theirs and ask them to change it from the Account page.</p>
             <button className="btn" onClick={() => downloadText('temporary-passwords.csv', 'username,temporary_password\n' + r.extra!.generatedPasswords!.map((g) => `${g.username},${g.password}`).join('\n') + '\n')}>Download passwords (.csv)</button>
           </div>) : null} />}
+      {editing && users && <EditUser user={editing} users={users} self={editing.id === me?.user.id} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
       {adding && users && <AddUser users={users} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
     </>
   );

@@ -18,6 +18,13 @@ const createSchema = z.object({
   managerIds: z.array(z.number().int().positive()).max(5).default([]),
 });
 
+// Edit: left out = unchanged, empty = cleared. The username is never editable.
+const updateSchema = createSchema.pick({ fullName: true, role: true, designation: true, phone: true }).extend({
+  email: z.union([z.literal(''), createSchema.shape.email.unwrap()]).optional(),
+  managerIds: z.array(z.number().int().positive()).max(5).optional(),
+  password: createSchema.shape.password.optional(),
+});
+
 router.get('/users', requireRole('admin', 'L3', 'L2'), async (req, res) => {
   // Admins see everyone; managers see themselves and the people beneath them, not the whole company.
   const ids = req.user.role === 'admin' ? null : [req.user.id, ...(await teamUserIds(req.db, req.user.id))];
@@ -60,6 +67,67 @@ router.post('/users', requireRole('admin'), async (req, res) => {
     await conn.rollback();
     if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'That username already exists' });
     if (e.status === 400) return res.status(400).json({ error: e.message });
+    throw e;
+  } finally {
+    conn.release();
+  }
+});
+
+router.put('/users/:id', requireRole('admin'), async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid user' });
+  const body = updateSchema.safeParse(req.body);
+  if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
+  const d = body.data;
+  if (id === req.user.id && d.role !== 'admin') return res.status(400).json({ error: 'You cannot remove your own admin role' });
+  // Your own password needs the current one, which the Account page asks for.
+  if (id === req.user.id && d.password) return res.status(400).json({ error: 'Change your own password from the Account page' });
+  const managerIds = d.managerIds && [...new Set(d.managerIds)];
+  if (managerIds?.includes(id)) return res.status(400).json({ error: 'A person cannot report to themselves' });
+  const hash = d.password ? await bcrypt.hash(d.password, 11) : null;
+  const refuse = (message, status = 400) => { throw Object.assign(new Error(message), { status }); };
+
+  const conn = await req.db.getConnection();
+  try {
+    await conn.beginTransaction();
+    // Locked first, so two edits at once cannot demote each other's last admin or build a reporting loop between them.
+    const [admins] = await conn.query("SELECT id FROM users WHERE role = 'admin' AND status = 'active' FOR UPDATE");
+    const [[u]] = await conn.query('SELECT username, designation, role, email, phone FROM users WHERE id = ?', [id]);
+    if (!u) refuse('User not found', 404);
+    if (d.role !== 'admin' && admins.some((a) => a.id === id) && admins.length === 1) refuse('A company needs at least one active admin');
+
+    const keep = (next, current) => (next === undefined ? current : next || null);
+    const email = keep(d.email, u.email), phone = keep(d.phone, u.phone);
+    await conn.query('UPDATE users SET full_name = ?, designation = ?, role = ?, email = ?, phone = ? WHERE id = ?',
+      [d.fullName, keep(d.designation, u.designation), d.role, email, phone, id]);
+    // A new password signs out every session issued before it.
+    if (hash) await conn.query('UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?', [hash, Math.floor(Date.now() / 1000), id]);
+
+    if (managerIds) {
+      if (managerIds.length) {
+        const [found] = await conn.query('SELECT id FROM users WHERE id IN (?)', [managerIds]);
+        if (found.length !== managerIds.length) refuse('Manager not found');
+        const [loop] = await conn.query(
+          `WITH RECURSIVE up (id) AS (SELECT manager_id FROM user_managers WHERE user_id IN (?) UNION SELECT um.manager_id FROM user_managers um JOIN up ON um.user_id = up.id)
+           SELECT 1 FROM up WHERE id = ?`, [managerIds, id]);
+        if (loop.length) refuse('That would create a reporting loop: the chosen manager already reports to this person');
+      }
+      await conn.query('DELETE FROM user_managers WHERE user_id = ?', [id]);
+      for (const m of managerIds) await conn.query('INSERT INTO user_managers (user_id, manager_id) VALUES (?, ?)', [id, m]);
+    }
+    await conn.commit();
+    // A new address has to be verified again. email_verified_at is assigned first so it still sees the old address.
+    if (email !== u.email || phone !== u.phone) {
+      await platform.query(
+        `INSERT INTO user_directory (org_id, username, email, phone) VALUES (?,?,?,?)
+         ON DUPLICATE KEY UPDATE email_verified_at = IF(email <=> VALUES(email), email_verified_at, NULL), email = VALUES(email), phone = VALUES(phone)`,
+        [req.org.id, u.username, email, phone]);
+    }
+    res.json({ ok: true });
+  } catch (e) {
+    await conn.rollback();
+    if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Those details are already in use' });
+    if (e.status) return res.status(e.status).json({ error: e.message });
     throw e;
   } finally {
     conn.release();
