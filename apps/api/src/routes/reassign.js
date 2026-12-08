@@ -69,8 +69,8 @@ router.post('/reassign', async (req, res) => {
 
 router.get('/reassign/history', async (req, res) => {
   const [rows] = await req.db.query(
-    `SELECT r.id, f.full_name AS from_name, t.full_name AS to_name, i.full_name AS by_name, r.reason, r.effective_month, r.moved_json, r.marked_resigned, r.created_at
-       FROM reassignments r JOIN users f ON f.id = r.from_user_id JOIN users t ON t.id = r.to_user_id LEFT JOIN users i ON i.id = r.initiated_by ORDER BY r.id DESC LIMIT 200`);
+    `SELECT r.id, f.full_name AS from_name, COALESCE(t.full_name, 'Removed user') AS to_name, i.full_name AS by_name, r.reason, r.effective_month, r.moved_json, r.marked_resigned, r.created_at
+       FROM reassignments r JOIN users f ON f.id = r.from_user_id LEFT JOIN users t ON t.id = r.to_user_id LEFT JOIN users i ON i.id = r.initiated_by ORDER BY r.id DESC LIMIT 200`);
   res.json(rows.map((r) => ({ ...r, moved: JSON.parse(r.moved_json), moved_json: undefined })));
 });
 

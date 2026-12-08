@@ -3,6 +3,8 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { requireAuth, requireRole, requireWritableSubscription, teamUserIds } from '../middleware/auth.js';
 import { platform } from '../db/platform.js';
+import { deleteTenantFile } from '../files/storage.js';
+import { purgeUser, userHistory } from '../lib/purgeUser.js';
 
 const router = Router();
 router.use(requireAuth, requireWritableSubscription);
@@ -143,25 +145,47 @@ router.patch('/users/:id/status', requireRole('admin'), async (req, res) => {
   res.json({ ok: true });
 });
 
-// Admin removes a user for good. Anyone with history (visits, attendance, expenses...) is kept as inactive instead, so records never lose their author.
+// Admin removes a user for good. Someone with recorded work is only removed, together with that work, when the
+// request says purge=true and repeats their username; without that the answer lists what would be lost.
 router.delete('/users/:id', requireRole('admin'), async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid user' });
   if (id === req.user.id) return res.status(400).json({ error: 'You cannot remove yourself' });
-  const [[u]] = await req.db.query('SELECT id, username, role, status FROM users WHERE id = ?', [id]);
-  if (!u) return res.status(404).json({ error: 'User not found' });
-  if (u.role === 'admin' && u.status === 'active') {
-    const [[{ n }]] = await req.db.query("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active' AND id <> ?", [id]);
-    if (!n) return res.status(400).json({ error: 'A company needs at least one active admin' });
-  }
+  const purge = req.query.purge === 'true';
+  const confirmUsername = req.body?.confirmUsername ?? req.query.confirmUsername;
+  const refuse = (message, status = 400, extra = {}) => { throw Object.assign(new Error(message), { status, extra }); };
+
+  let u, bills;
+  const conn = await req.db.getConnection();
   try {
-    await req.db.query('DELETE FROM users WHERE id = ?', [id]);
+    await conn.beginTransaction();
+    // Locked first, so two admins removing each other at once cannot leave the company with none.
+    const [admins] = await conn.query("SELECT id FROM users WHERE role = 'admin' AND status = 'active' FOR UPDATE");
+    [[u]] = await conn.query('SELECT username, full_name FROM users WHERE id = ? FOR UPDATE', [id]);
+    if (!u) refuse('User not found', 404);
+    if (admins.some((a) => a.id === id) && admins.length === 1) refuse('A company needs at least one active admin');
+    const history = await userHistory(conn, id);
+    if (purge) {
+      if (confirmUsername !== u.username) refuse('Type their username exactly to confirm');
+    } else if (history.length) {
+      const [[{ reports }]] = await conn.query('SELECT COUNT(*) AS reports FROM user_managers WHERE manager_id = ?', [id]);
+      refuse('This person has recorded work. Removing them deletes it permanently.', 409, { code: 'HAS_HISTORY', username: u.username, history, reports: Number(reports) });
+    }
+    bills = await purgeUser(conn, id);
+    await conn.query('INSERT INTO audit_log (user_id, action, entity, entity_id, meta) VALUES (?,?,?,?,?)',
+      [req.user.id, purge ? 'user.purge' : 'user.delete', 'user', String(id), JSON.stringify({ username: u.username, history })]);
+    await conn.commit();
   } catch (e) {
-    if (e.code !== 'ER_ROW_IS_REFERENCED_2' && e.code !== 'ER_ROW_IS_REFERENCED') throw e;
-    await req.db.query("UPDATE users SET status = 'inactive' WHERE id = ?", [id]);
-    return res.json({ ok: true, removed: false, deactivated: true, note: 'This person has recorded work (visits, attendance or expenses), so they were deactivated instead of deleted. Their history stays.' });
+    await conn.rollback();
+    if (e.status) return res.status(e.status).json({ error: e.message, ...e.extra });
+    throw e;
+  } finally {
+    conn.release();
   }
+  // The username can be given to someone new, so no sign-in or reset link may survive under it.
   await platform.query('DELETE FROM user_directory WHERE org_id = ? AND username = ?', [req.org.id, u.username]);
+  await platform.query('DELETE FROM auth_tokens WHERE org_id = ? AND username = ?', [req.org.id, u.username]);
+  for (const file of bills) await deleteTenantFile(req.org.id, file);
   res.json({ ok: true, removed: true });
 });
 

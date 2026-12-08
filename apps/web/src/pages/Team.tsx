@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { useAuth } from '../auth';
 import { Field, Modal, errMsg, useToast } from '../components/ui';
 import { ImportDialog, downloadText } from '../components/ImportDialog';
@@ -85,6 +85,37 @@ function EditUser({ user, users, self, onDone, onClose }: { user: U; users: U[];
   );
 }
 
+type Doomed = { user: U; history: { label: string; count: number }[]; reports: number };
+
+function DeleteWithHistory({ doomed: { user, history, reports }, onDone, onClose }: { doomed: Doomed; onDone: () => void; onClose: () => void }) {
+  const toast = useToast();
+  const [typed, setTyped] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault(); if (typed !== user.username) return;
+    setBusy(true); setError('');
+    try {
+      await api(`/users/${user.id}?purge=true`, { method: 'DELETE', json: { confirmUsername: typed } });
+      toast(`${user.full_name} and their data deleted`); onDone();
+    } catch (err) { setError(errMsg(err)); } finally { setBusy(false); }
+  }
+  return (
+    <Modal title={`Delete ${user.full_name} and their data?`} onClose={onClose} footer={<><button className="btn" type="button" onClick={onClose}>Cancel</button><button className="btn danger" form="purge-form" disabled={busy || typed !== user.username}>Delete permanently</button></>}>
+      <form id="purge-form" onSubmit={submit}>
+        <div className="banner warn" role="alert"><strong>This is permanent and cannot be undone.</strong></div>
+        <p>These records will be deleted:</p>
+        <ul>{history.map((h) => <li key={h.label}>{h.label}: <strong>{h.count}</strong></li>)}</ul>
+        {reports > 0 && <p>{reports === 1 ? '1 person reports' : `${reports} people report`} to {user.full_name} and will no longer have them as a manager.</p>}
+        <p className="muted">Invoices, collections, stock and other people's records are kept, without this person's name. To keep their history, deactivate them instead.</p>
+        <Field label={`Type ${user.username} to confirm`}><input className="input" value={typed} onChange={(e) => setTyped(e.target.value)} autoCapitalize="none" autoComplete="off" spellCheck={false} /></Field>
+        {error && <p className="error-text" role="alert">{error}</p>}
+      </form>
+    </Modal>
+  );
+}
+
 export function Team() {
   const { me } = useAuth();
   const toast = useToast();
@@ -93,6 +124,7 @@ export function Team() {
   const [adding, setAdding] = useState(false);
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<U | null>(null);
+  const [doomed, setDoomed] = useState<Doomed | null>(null);
   const load = useCallback(() => api<U[]>('/users').then(setUsers).catch((e) => toast(errMsg(e), true)), [toast]);
   useEffect(() => { load(); }, [load]);
 
@@ -102,11 +134,14 @@ export function Team() {
   }
 
   async function remove(u: U) {
-    if (!confirm(`Remove ${u.full_name} permanently? If they have recorded work (visits, attendance, expenses) they are deactivated instead and their history stays.`)) return;
+    if (!confirm(`Remove ${u.full_name} permanently? If they have recorded work, you will be shown what would be deleted first.`)) return;
     try {
-      const r = await api<{ removed: boolean }>(`/users/${u.id}`, { method: 'DELETE' });
-      toast(r.removed ? `${u.full_name} removed` : `${u.full_name} has history, so they were deactivated instead`); load();
-    } catch (e) { toast(errMsg(e), true); }
+      await api(`/users/${u.id}`, { method: 'DELETE' });
+      toast(`${u.full_name} removed`); load();
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'HAS_HISTORY') setDoomed({ user: u, history: e.data.history, reports: e.data.reports });
+      else toast(errMsg(e), true);
+    }
   }
 
   return (
@@ -129,6 +164,7 @@ export function Team() {
             <p className="muted">They are shown only once. Give each person theirs and ask them to change it from the Account page.</p>
             <button className="btn" onClick={() => downloadText('temporary-passwords.csv', 'username,temporary_password\n' + r.extra!.generatedPasswords!.map((g) => `${g.username},${g.password}`).join('\n') + '\n')}>Download passwords (.csv)</button>
           </div>) : null} />}
+      {doomed && <DeleteWithHistory doomed={doomed} onClose={() => setDoomed(null)} onDone={() => { setDoomed(null); load(); }} />}
       {editing && users && <EditUser user={editing} users={users} self={editing.id === me?.user.id} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
       {adding && users && <AddUser users={users} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
     </>
