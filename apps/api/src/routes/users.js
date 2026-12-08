@@ -75,4 +75,26 @@ router.patch('/users/:id/status', requireRole('admin'), async (req, res) => {
   res.json({ ok: true });
 });
 
+// Admin removes a user for good. Anyone with history (visits, attendance, expenses...) is kept as inactive instead, so records never lose their author.
+router.delete('/users/:id', requireRole('admin'), async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid user' });
+  if (id === req.user.id) return res.status(400).json({ error: 'You cannot remove yourself' });
+  const [[u]] = await req.db.query('SELECT id, username, role, status FROM users WHERE id = ?', [id]);
+  if (!u) return res.status(404).json({ error: 'User not found' });
+  if (u.role === 'admin' && u.status === 'active') {
+    const [[{ n }]] = await req.db.query("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active' AND id <> ?", [id]);
+    if (!n) return res.status(400).json({ error: 'A company needs at least one active admin' });
+  }
+  try {
+    await req.db.query('DELETE FROM users WHERE id = ?', [id]);
+  } catch (e) {
+    if (e.code !== 'ER_ROW_IS_REFERENCED_2' && e.code !== 'ER_ROW_IS_REFERENCED') throw e;
+    await req.db.query("UPDATE users SET status = 'inactive' WHERE id = ?", [id]);
+    return res.json({ ok: true, removed: false, deactivated: true, note: 'This person has recorded work (visits, attendance or expenses), so they were deactivated instead of deleted. Their history stays.' });
+  }
+  await platform.query('DELETE FROM user_directory WHERE org_id = ? AND username = ?', [req.org.id, u.username]);
+  res.json({ ok: true, removed: true });
+});
+
 export default router;

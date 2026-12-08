@@ -60,6 +60,14 @@ export function Team() {
     try { await api(`/users/${u.id}/status`, { method: 'PATCH', json: { status } }); toast(status === 'active' ? `${u.full_name} reactivated` : `${u.full_name} deactivated`); load(); } catch (e) { toast(errMsg(e), true); }
   }
 
+  async function remove(u: U) {
+    if (!confirm(`Remove ${u.full_name} permanently? If they have recorded work (visits, attendance, expenses) they are deactivated instead and their history stays.`)) return;
+    try {
+      const r = await api<{ removed: boolean }>(`/users/${u.id}`, { method: 'DELETE' });
+      toast(r.removed ? `${u.full_name} removed` : `${u.full_name} has history, so they were deactivated instead`); load();
+    } catch (e) { toast(errMsg(e), true); }
+  }
+
   return (
     <>
       <div className="page-head"><div><h1>Team</h1><p className="muted">People who can sign in, and who they report to.</p></div>
@@ -70,7 +78,7 @@ export function Team() {
             <tr key={u.id}><td><strong>{u.full_name}</strong><div className="muted" style={{ fontSize: 13 }}>{u.designation ?? ''}</div></td><td>{u.username}</td><td>{ROLE[u.role]}</td>
               <td>{u.manager_ids.length ? u.manager_ids.map(nameOf).join(', ') : '–'}</td>
               <td><span className={`tag${u.status === 'active' ? '' : ' off'}`}>{u.status === 'active' ? 'Active' : 'Inactive'}</span></td>
-              <td className="r">{isAdmin && u.id !== me?.user.id && (u.status === 'active' ? <button className="btn quiet danger" onClick={() => setStatus(u, 'inactive')}>Deactivate</button> : <button className="btn quiet" onClick={() => setStatus(u, 'active')}>Reactivate</button>)}</td></tr>))}</tbody></table>
+              <td className="r nowrap">{isAdmin && u.id !== me?.user.id && (u.status === 'active' ? <button className="btn quiet danger" onClick={() => setStatus(u, 'inactive')}>Deactivate</button> : <button className="btn quiet" onClick={() => setStatus(u, 'active')}>Reactivate</button>)}{isAdmin && u.id !== me?.user.id && <button className="btn quiet danger" onClick={() => remove(u)} aria-label={`Remove ${u.full_name}`}>Remove</button>}</td></tr>))}</tbody></table>
       </section>
       {importing && <ImportDialog path="users" noun="team member" onClose={() => setImporting(false)} onDone={load}
         intro="Upload a .csv or .xlsx file (up to 100 people). Role is L1, L2, L3 or admin; manager is the username of their manager. Leave password blank to generate one. Existing usernames are never changed."

@@ -11,6 +11,8 @@ const WORK_TYPES = ['Field Work', 'Joint Work', 'Office', 'Meeting', 'Training',
 const tomorrow = () => isoDay(new Date(Date.now() + 86400000));
 
 function CallPlan() {
+  const { me } = useAuth();
+  const isAdmin = me?.user.role === 'admin';
   const toast = useToast();
   const [date, setDate] = useState(tomorrow());
   const [rows, setRows] = useState<Plan[] | null>(null);
@@ -19,6 +21,11 @@ function CallPlan() {
   useEffect(() => { load(); }, [load]);
   async function remove(p: Plan) {
     try { await api(`/plans/${p.id}`, { method: 'DELETE' }); load(); } catch (e) { toast(errMsg(e), true); }
+  }
+  async function move(p: Plan) {
+    const to = prompt('Move this call to which date? (YYYY-MM-DD)', p.plan_date.slice(0, 10));
+    if (!to || to === p.plan_date.slice(0, 10)) return;
+    try { await api(`/plans/${p.id}`, { method: 'PATCH', json: { date: to } }); toast('Call moved'); load(); } catch (e) { toast(errMsg(e), true); }
   }
   return (
     <section className="panel">
@@ -32,7 +39,7 @@ function CallPlan() {
           <tbody>{(rows ?? []).map((p) => (
             <tr key={p.id}><td>{p.user_name}</td><td><strong>{p.doctor_name}</strong></td><td>{p.category ?? '–'}</td><td>{p.area ?? '–'}</td>
               <td><span className={`tag ${p.visited ? 'approved' : 'pending'}`}>{p.visited ? 'Visited' : 'Planned'}</span></td>
-              <td className="r">{!p.visited && <button className="btn quiet danger" onClick={() => remove(p)} aria-label={`Remove ${p.doctor_name} from plan`}>Remove</button>}</td></tr>))}</tbody></table></div>)}
+              <td className="r nowrap">{isAdmin && <button className="btn quiet" onClick={() => move(p)} aria-label={`Move ${p.doctor_name}`}>Move</button>}{(!p.visited || isAdmin) && <button className="btn quiet danger" onClick={() => remove(p)} aria-label={`Remove ${p.doctor_name} from plan`}>Remove</button>}</td></tr>))}</tbody></table></div>)}
       {adding && <AddPlan date={date} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
     </section>
   );
@@ -106,6 +113,7 @@ function Tours() {
     if (st === 'Rejected') { remarks = prompt('What should they change?') ?? undefined; if (!remarks) return; }
     run(() => api('/tour-months/decision', { json: { userId, month, status: st, remarks } }), st === 'Approved' ? 'Plan approved and locked' : 'Plan sent back');
   };
+  const removeDay = (userId: number, d: string) => { if (confirm(`Remove this day (${prettyDate(d)}) from their tour plan?`)) run(() => api(`/tours/${d}?userId=${userId}`, { method: 'DELETE' }), 'Day removed'); };
   const unlock = (userId: number) => run(() => api('/tour-months/unlock', { json: { userId, month } }), 'Plan unlocked');
   const tag = { Draft: 'off', Submitted: 'pending', Approved: 'approved', Rejected: 'rejected' } as const;
   const canSubmit = month >= today.slice(0, 7);
@@ -147,7 +155,7 @@ function Tours() {
                     <td className="r nowrap"><button className="btn quiet" onClick={() => setOpen(open === t.user_id ? null : t.user_id)}>{open === t.user_id ? 'Hide days' : 'View days'}</button>
                       {t.status === 'Submitted' && <><button className="btn quiet" onClick={() => decide(t.user_id, 'Approved')}>Approve</button><button className="btn quiet danger" onClick={() => decide(t.user_id, 'Rejected')}>Send back</button></>}
                       {(t.status === 'Approved' || t.status === 'Submitted') && <button className="btn quiet" onClick={() => unlock(t.user_id)}>Unlock</button>}</td></tr>
-                  {open === t.user_id && <tr><td colSpan={4}><ul className="plain">{(rows ?? []).filter((r) => r.user_id === t.user_id).map((r) => <li key={r.id}>{prettyDate(r.plan_date.slice(0, 10))}: {r.work_type}{r.area ? `, ${r.area}` : ''}{r.note ? ` (${r.note})` : ''}</li>)}</ul></td></tr>}
+                  {open === t.user_id && <tr><td colSpan={4}><ul className="plain">{(rows ?? []).filter((r) => r.user_id === t.user_id).map((r) => <li key={r.id}>{prettyDate(r.plan_date.slice(0, 10))}: {r.work_type}{r.area ? `, ${r.area}` : ''}{r.note ? ` (${r.note})` : ''}{me?.user.role === 'admin' && <button className="btn quiet danger" onClick={() => removeDay(r.user_id, r.plan_date.slice(0, 10))}>Remove</button>}</li>)}</ul></td></tr>}
                 </Fragment>))}</tbody></table></div>)}
         </section>)}
     </>

@@ -104,6 +104,13 @@ function MasterList({ cfg }: { cfg: Cfg }) {
     if (!confirm(`Remove ${r.name} from your list? Your future plans for this doctor are removed too; past calls stay.`)) return;
     try { await api(`/doctors/${r.id}/assignments/${me!.user.id}`, { method: 'DELETE' }); toast('Removed from your list'); load(); } catch (e) { toast(errMsg(e), true); }
   }
+  async function removeDoctor(r: Row) {
+    if (!confirm(`Delete ${r.name} from the company? A doctor with call history is switched off instead and the history stays.`)) return;
+    try {
+      const x = await api<{ removed: boolean }>(`/doctors/${r.id}`, { method: 'DELETE' });
+      toast(x.removed ? 'Doctor deleted' : 'Doctor has call history, so was switched off instead'); load();
+    } catch (e) { toast(errMsg(e), true); }
+  }
   const load = useCallback(() => { api<Row[]>(`/${cfg.path}`).then(setRows).catch((e) => toast(errMsg(e), true)); }, [cfg.path, toast]);
   useEffect(() => { setRows(null); setQ(''); load(); }, [load]);
   const shown = useMemo(() => (rows ?? []).filter((r) => !q || Object.values(r).some((v) => String(v ?? '').toLowerCase().includes(q.toLowerCase()))), [rows, q]);
@@ -122,7 +129,7 @@ function MasterList({ cfg }: { cfg: Cfg }) {
           : <div className="table-wrap"><table className="grid"><thead><tr>{cfg.columns.map((c) => <th key={c.key}>{c.label}</th>)}{cfg.path === 'doctors' && <><th>Ex-station</th><th /></>}</tr></thead>
             <tbody>{shown.map((r) => <tr key={r.id}>{cfg.columns.map((c, i) => <td key={c.key}>{i === 0 ? <strong>{r[c.key]}</strong> : (r[c.key] ?? '–')}</td>)}{cfg.path === 'doctors' && <><td>{r.ex_station ? <span className="tag pending">Ex-station</span> : '–'}</td><td className="r nowrap">{rep
               ? <><button className="btn quiet" onClick={() => setDetailsOf(r)} aria-label={`Edit ${r.name}`}>Edit</button><button className="btn quiet danger" onClick={() => removeMine(r)} aria-label={`Remove ${r.name} from my list`}>Remove</button></>
-              : <button className="btn quiet" onClick={() => setEditing(r)} aria-label={`Edit ${r.name}`}>Edit</button>}</td></>}</tr>)}</tbody></table></div>}
+              : <><button className="btn quiet" onClick={() => setEditing(r)} aria-label={`Edit ${r.name}`}>Edit</button>{isAdmin && <button className="btn quiet danger" onClick={() => removeDoctor(r)} aria-label={`Delete ${r.name}`}>Delete</button>}</>}</td></>}</tr>)}</tbody></table></div>}
       </section>
       {adding && <AddDialog cfg={cfg} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
       {editing && <AddDialog cfg={cfg} existing={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}

@@ -134,4 +134,21 @@ router.put('/doctors/:id', requireRole('admin', 'L3', 'L2'), async (req, res) =>
   res.json({ ok: true });
 });
 
+// Admin deletes a doctor from the company. A doctor with call history is switched off (hidden everywhere, history kept) instead of erased.
+router.delete('/doctors/:id', requireRole('admin'), async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Invalid doctor' });
+  const [[d]] = await req.db.query('SELECT id FROM doctors WHERE id = ?', [id]);
+  if (!d) return res.status(404).json({ error: 'Doctor not found' });
+  try {
+    await req.db.query('DELETE FROM doctors WHERE id = ?', [id]);
+  } catch (e) {
+    if (e.code !== 'ER_ROW_IS_REFERENCED_2' && e.code !== 'ER_ROW_IS_REFERENCED') throw e;
+    await req.db.query('UPDATE doctors SET is_active = 0 WHERE id = ?', [id]);
+    await req.db.query('DELETE FROM call_plans WHERE doctor_id = ? AND plan_date >= ?', [id, new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })]);
+    return res.json({ ok: true, removed: false, deactivated: true });
+  }
+  res.json({ ok: true, removed: true });
+});
+
 export default router;

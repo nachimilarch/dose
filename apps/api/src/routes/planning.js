@@ -29,7 +29,7 @@ router.post('/plans', async (req, res) => {
   if (!p.success) return bad(res, p);
   const owner = p.data.userId ?? req.user.id;
   if (owner !== req.user.id && !(await managesUser(req, owner))) return res.status(403).json({ error: 'You can only plan for yourself or your team' });
-  if (p.data.date < todayIST()) return res.status(400).json({ error: 'Plans cannot be made for past dates' });
+  if (p.data.date < todayIST() && req.user.role !== 'admin') return res.status(400).json({ error: 'Plans cannot be made for past dates' });
   const ids = [...new Set(p.data.doctorIds)];
   const allowed = await callableDoctors(req, owner, ids); // own doctors; for managers also their team's (joint calls)
   const rejected = ids.filter((i) => !allowed.has(i));
@@ -43,6 +43,24 @@ router.delete('/plans/:id', async (req, res) => {
   if (!row) return res.status(404).json({ error: 'Plan not found' });
   if (row.user_id !== req.user.id && !(await managesUser(req, row.user_id))) return res.status(403).json({ error: 'Not allowed' });
   await req.db.query('DELETE FROM call_plans WHERE id = ?', [row.id]);
+  res.json({ ok: true });
+});
+
+// Admin edits a planned call: move it to another date, or swap the doctor.
+router.patch('/plans/:id', requireRole('admin'), async (req, res) => {
+  const p = z.object({ date: dateStr.optional(), doctorId: z.number().int().positive().optional() }).safeParse(req.body);
+  if (!p.success) return bad(res, p);
+  if (!p.data.date && !p.data.doctorId) return res.status(400).json({ error: 'Nothing to change' });
+  const [[row]] = await req.db.query('SELECT id, user_id, doctor_id, plan_date FROM call_plans WHERE id = ?', [Number(req.params.id)]);
+  if (!row) return res.status(404).json({ error: 'Plan not found' });
+  const doctorId = p.data.doctorId ?? row.doctor_id;
+  if (p.data.doctorId && !(await callableDoctors(req, row.user_id, [doctorId])).has(doctorId)) return res.status(403).json({ error: 'That doctor is not on this person\'s list or their team\'s' });
+  try {
+    await req.db.query('UPDATE call_plans SET plan_date = ?, doctor_id = ? WHERE id = ?', [p.data.date ?? row.plan_date, doctorId, row.id]);
+  } catch (e) {
+    if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'That doctor is already planned for that day' });
+    throw e;
+  }
   res.json({ ok: true });
 });
 
@@ -75,6 +93,18 @@ const lockedMsg = (status) => status === 'Approved'
 router.put('/tours', async (req, res) => {
   const p = z.object({ date: dateStr, workType: z.enum(WORK_TYPES), area: z.string().trim().max(120).optional(), note: z.string().trim().max(255).optional() }).safeParse(req.body);
   if (!p.success) return bad(res, p);
+  // Admin may add or edit a plan for anyone (any date, even a locked month); it is recorded as approved by them.
+  const adminFor = req.user.role === 'admin' && req.body?.userId ? Number(req.body.userId) : null;
+  if (adminFor) {
+    const [[u]] = await req.db.query('SELECT id FROM users WHERE id = ?', [adminFor]);
+    if (!u) return res.status(404).json({ error: 'User not found' });
+    await req.db.query(
+      `INSERT INTO tour_plans (user_id, plan_date, work_type, area, note, status, decided_by, decided_at) VALUES (?,?,?,?,?,'Approved',?,NOW())
+       ON DUPLICATE KEY UPDATE work_type = VALUES(work_type), area = VALUES(area), note = VALUES(note), status = 'Approved', decided_by = VALUES(decided_by), decided_at = NOW()`,
+      [adminFor, p.data.date, p.data.workType, p.data.area || null, p.data.note || null, req.user.id]
+    );
+    return res.json({ ok: true });
+  }
   if (p.data.date < todayIST()) return res.status(400).json({ error: 'Tour plans cannot be changed for past dates' });
   const mrow = await monthRow(req.db, req.user.id, p.data.date.slice(0, 7));
   if (mrow.status === 'Submitted' || mrow.status === 'Approved') return res.status(409).json({ code: 'TOUR_LOCKED', error: lockedMsg(mrow.status) });
@@ -91,6 +121,10 @@ router.put('/tours', async (req, res) => {
 router.delete('/tours/:date', async (req, res) => {
   const d = dateStr.safeParse(req.params.date);
   if (!d.success) return bad(res, d);
+  if (req.user.role === 'admin' && req.query.userId) {
+    const [r] = await req.db.query('DELETE FROM tour_plans WHERE user_id = ? AND plan_date = ?', [Number(req.query.userId), d.data]);
+    return r.affectedRows ? res.json({ ok: true }) : res.status(404).json({ error: 'No plan for that person on that day' });
+  }
   if (d.data < todayIST()) return res.status(400).json({ error: 'Tour plans cannot be changed for past dates' });
   const mrow = await monthRow(req.db, req.user.id, d.data.slice(0, 7));
   if (mrow.status === 'Submitted' || mrow.status === 'Approved') return res.status(409).json({ code: 'TOUR_LOCKED', error: lockedMsg(mrow.status) });
