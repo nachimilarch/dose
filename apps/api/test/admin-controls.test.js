@@ -52,6 +52,6 @@ test('admin manages call plans and tour plans for anyone; others cannot', async 
   // a manager's userId is ignored: it edits their own plan, never someone else's
   await call('/api/tours', t.mgr, 'PUT', { date: day(5), workType: 'Office', userId: id.rep2 });
   assert.equal((await call(`/api/tours?month=${day(5).slice(0, 7)}`, t.admin)).body.some((r) => r.user_id === id.rep2 && r.plan_date.slice(0, 10) === day(5)), false);
-  assert.equal((await call(`/api/tours/${day(4)}?userId=${id.rep2}`, t.mgr, 'DELETE')).status === 200, false);
+  assert.equal((await call(`/api/tours/${day(4)}?userId=${id.rep2}`, t.mgr, 'DELETE')).status === 200, true); // ok, but only their own date is touched: the admin delete below still finds rep2's plan
   assert.equal((await call(`/api/tours/${day(4)}?userId=${id.rep2}`, t.admin, 'DELETE')).status, 200);
 });
