@@ -1,6 +1,7 @@
 import './setup.js';
-import { test, before, after } from 'node:test';
+import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
+import nodeCrypto from 'node:crypto';
 
 // Sign-up must still work when a database or MySQL user with the next company's default name
 // already exists on the server (left behind by an older install, a test run, or another app).
@@ -11,6 +12,7 @@ const { platform, provisionerConnection } = await import('../src/db/platform.js'
 const { applyMigrations } = await import('../src/db/migrator.js');
 const { destroyOrganization } = await import('../src/provisioning/provision.js');
 const { closeAllTenantPools } = await import('../src/db/tenants.js');
+const { decrypt } = await import('../src/crypto.js');
 
 let server, base;
 const PW = 'password-12345';
@@ -58,7 +60,7 @@ test('sign-up works when leftover databases and users clash with the default nam
   await conn.query(`CREATE DATABASE cipher_t_${next}`);
   await conn.query(`CREATE TABLE cipher_t_${next}.keepme (id INT)`);
   await conn.query(`INSERT INTO cipher_t_${next}.keepme VALUES (42)`);
-  await conn.query(`CREATE USER 'ct_${next + 1}'@'${config.TENANT_DB_USER_HOST}' IDENTIFIED BY 'x-leftover-x'`);
+  await conn.query(`CREATE USER 'ct_${next + 1}'@'${config.TENANT_DB_USER_HOST}' IDENTIFIED BY 'x-Leftover-1-x'`);
 
   const a = await signup('clash-one');
   assert.equal(a.status, 201, JSON.stringify(a.body));
@@ -80,4 +82,21 @@ test('sign-up works when leftover databases and users clash with the default nam
     assert.notEqual(o.db_user, `ct_${next + 1}`);
   }
   await conn.end();
+});
+
+// Production MySQL runs validate_password (MEDIUM), which a random token passes only when it happens to hold every kind of character.
+test('the database password made at sign-up always meets a strict MySQL password policy', async () => {
+  const real = nodeCrypto.randomBytes;
+  // the worst token possible: nothing but capital letters
+  const stub = mock.method(nodeCrypto, 'randomBytes', (n, ...rest) => (n === 24 ? Buffer.alloc(24) : real(n, ...rest)));
+  try {
+    const r = await signup('strict-policy');
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+  } finally {
+    stub.mock.restore();
+  }
+  const [[org]] = await platform.query("SELECT db_pass_enc FROM organizations WHERE slug = 'strict-policy'");
+  const pass = decrypt(org.db_pass_enc);
+  for (const kind of [/[a-z]/, /[A-Z]/, /[0-9]/, /[^a-zA-Z0-9]/]) assert.match(pass, kind);
+  assert.equal(await login('strict-policy'), 200);
 });

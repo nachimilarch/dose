@@ -42,7 +42,9 @@ export async function provisionOrganization({ name, slug, adminName, adminUserna
     throw e;
   }
 
-  const dbPass = randomToken(24);
+  // The suffix is not secret: it only guarantees MySQL's password policy (upper, lower, digit, special) is met,
+  // which a random token alone misses about one time in three.
+  const dbPass = `${randomToken(24)}aA1!`;
   const host = config.TENANT_DB_USER_HOST;
   const admin = await provisionerConnection();
   let dbName = null;
