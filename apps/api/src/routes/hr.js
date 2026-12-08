@@ -88,7 +88,7 @@ async function exStationDetail(db, userId, month) {
   const [days] = await db.query(
     `SELECT v.visit_date AS date, COALESCE(NULLIF(d.hq, ''), d.area) AS hq, COUNT(*) AS visits
        FROM dcr_visits v JOIN doctors d ON d.id = v.doctor_id
-      WHERE v.user_id = ? AND d.ex_station = 1 AND DATE_FORMAT(v.visit_date, '%Y-%m') = ? GROUP BY v.visit_date, hq ORDER BY v.visit_date`, [userId, month]);
+      WHERE v.user_id = ? AND d.ex_station = 1 AND DATE_FORMAT(v.visit_date, '%Y-%m') = ? GROUP BY v.visit_date, COALESCE(NULLIF(d.hq, ''), d.area) ORDER BY v.visit_date`, [userId, month]);
   const [rates] = await db.query('SELECT scope_user_id, area, distance_km, cost_per_km FROM exstation_rates WHERE scope_user_id IN (0, ?)', [userId]);
   const rateFor = (hq) => rates.find((r) => r.scope_user_id === userId && r.area === hq) || rates.find((r) => r.scope_user_id === 0 && r.area === hq);
   return days.map((x) => {
