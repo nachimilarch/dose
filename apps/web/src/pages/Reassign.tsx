@@ -24,7 +24,7 @@ export function Reassign() {
   const [nu, setNu] = useState({ fullName: '', username: '', password: '', role: 'L1', email: '', phone: '' });
   const [month, setMonth] = useState(isoDay(new Date()).slice(0, 7));
   const [reason, setReason] = useState(''); const [markResigned, setMarkResigned] = useState(true);
-  const [moveHistory, setMoveHistory] = useState(true); const [movePersonal, setMovePersonal] = useState(false);
+  const [moveHistory, setMoveHistory] = useState(false); const [movePersonal, setMovePersonal] = useState(false);
   const [pv, setPv] = useState<Preview | null>(null);
   const [hist, setHist] = useState<Hist[] | null>(null);
   const [busy, setBusy] = useState(false); const [error, setError] = useState('');
