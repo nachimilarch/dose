@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { IoArrowBack, IoCheckmarkCircle, IoChevronBack, IoChevronForward, IoClose, IoContract, IoExpand, IoLocate, IoNavigateOutline, IoRefresh } from 'react-icons/io5';
+import { IoArrowBack, IoCheckmarkCircle, IoChevronBack, IoChevronForward, IoClose, IoContract, IoExpand, IoLocate, IoMenu, IoNavigateOutline, IoRefresh } from 'react-icons/io5';
 import { api, ApiError, tokenStore } from '../api';
 import { useAuth } from '../auth';
 import { enqueue, isOfflineError, istDate, istTime, queueFor, SLIDE_CACHE } from '../offline';
@@ -221,12 +221,13 @@ function Viewer({ products, onClose, onDone }: { products: Product[]; onClose: (
   const urls = useSlideUrls(all, true);
   const touch = useRef<number | null>(null);
   const [zoom, setZoom] = useState(false); // enlarge the slide, scroll to read small print
+  const [menu, setMenu] = useState(false); // floating product switcher
   const prod = products[pi];
   const slide = prod?.slides[si];
   const isLast = pi === products.length - 1 && si === prod.slides.length - 1;
 
   const go = useCallback((p: number, s: number) => {
-    setPi(p); setSi(s); setZoom(false);
+    setPi(p); setSi(s); setZoom(false); setMenu(false);
     setSeen((list) => (list.includes(products[p].id) ? list : [...list, products[p].id]));
   }, [products]);
   const next = useCallback(() => {
@@ -239,10 +240,10 @@ function Viewer({ products, onClose, onDone }: { products: Product[]; onClose: (
   }, [pi, si, products, go]);
 
   useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); next(); } else if (e.key === 'ArrowLeft') prev(); else if (e.key === 'Escape') onClose(); };
+    const k = (e: KeyboardEvent) => { if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); next(); } else if (e.key === 'ArrowLeft') prev(); else if (e.key === 'Escape') { if (menu) setMenu(false); else onClose(); } };
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
-  }, [next, prev, onClose]);
+  }, [next, prev, onClose, menu]);
 
   // Phones and tablets: the slides take the whole screen. Hide the app around it, and the browser / Android bars too.
   useEffect(() => enterFullScreen(), []);
@@ -258,27 +259,37 @@ function Viewer({ products, onClose, onDone }: { products: Product[]; onClose: (
   // Rendered on <body>, not inside the page: the page's ease-in animation would otherwise box it in under the app's bars.
   return createPortal(
     <div className="viewer" role="dialog" aria-modal="true" aria-label={`Detailing ${prod?.name ?? ''}`}>
-      <header>
-        <button className="vbtn" onClick={onClose} aria-label="Close detailing"><IoClose size={22} /></button>
-        <div className="vtitle"><strong>{prod?.name}</strong><span>Slide {si + 1} of {prod?.slides.length} · product {pi + 1} of {products.length}</span></div>
-        <button className="vbtn" onClick={() => setZoom((z) => !z)} aria-pressed={zoom} aria-label={zoom ? 'Fit slide to screen' : 'Enlarge slide'}>{zoom ? <IoContract size={22} /> : <IoExpand size={22} />}</button>
-        <button className="btn accent" onClick={() => onDone(seen)}>{isLast ? 'Done, check location' : 'Finish detailing'}</button>
-      </header>
       <div className={`stage-area${zoom ? ' zoomed' : ''}`} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         {slide && (urls[slide.id] ? <img src={urls[slide.id]} alt={`${prod.name}, slide ${si + 1}`} draggable={false} /> : <div className="vload">Loading slide…</div>)}
         <button className="tap left" onClick={prev} aria-label="Previous slide" disabled={pi === 0 && si === 0}><IoChevronBack size={28} /></button>
         <button className="tap right" onClick={next} aria-label="Next slide" disabled={isLast}><IoChevronForward size={28} /></button>
       </div>
-      <footer>
-        <div className="chips" role="tablist" aria-label="Products">
-          {products.map((p, i) => (
-            <button key={p.id} role="tab" aria-selected={i === pi} className={i === pi ? 'on' : seen.includes(p.id) ? 'seen' : ''} onClick={() => go(i, 0)}>
-              {seen.includes(p.id) && i !== pi && <IoCheckmarkCircle />}{p.name}
-            </button>
-          ))}
-        </div>
-        <div className="dots" aria-hidden>{prod?.slides.map((s, i) => <i key={s.id} className={i === si ? 'on' : ''} />)}</div>
-      </footer>
+      {/* Everything below floats over the slide: no header or footer bar takes space from it. */}
+      <div className="vfloat tl">
+        <button className="vbtn" onClick={onClose} aria-label="Close detailing"><IoClose size={20} /></button>
+        <span className="vlabel" aria-live="polite">{prod?.name} · {si + 1}/{prod?.slides.length}</span>
+      </div>
+      <div className="vfloat tr">
+        <button className="vbtn" onClick={() => setZoom((z) => !z)} aria-pressed={zoom} aria-label={zoom ? 'Fit slide to screen' : 'Enlarge slide'}>{zoom ? <IoContract size={18} /> : <IoExpand size={18} />}</button>
+        <button className="vpill" onClick={() => onDone(seen)}>{isLast ? 'Done, check location' : 'Finish detailing'}</button>
+      </div>
+      <div className="vfloat bl">
+        {menu && <button className="vscrim" aria-label="Close product list" onClick={() => setMenu(false)} />}
+        {menu && (
+          <div className="vmenu" role="menu" aria-label="Products">
+            <div className="vmenu-head">Product {pi + 1} of {products.length}</div>
+            {products.map((p, i) => (
+              <button key={p.id} role="menuitemradio" aria-checked={i === pi} className={i === pi ? 'on' : seen.includes(p.id) ? 'seen' : ''} onClick={() => go(i, 0)}>
+                <span className="vtick">{seen.includes(p.id) && <IoCheckmarkCircle size={16} />}</span>
+                <span className="vname">{p.name}</span>
+                <span className="vcount">{p.slides.length}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <button className="vbtn" onClick={() => setMenu((m) => !m)} aria-expanded={menu} aria-haspopup="menu" aria-label="Switch product"><IoMenu size={20} /></button>
+      </div>
+      {prod && prod.slides.length > 1 && <div className="dots" aria-hidden>{prod.slides.map((s, i) => <i key={s.id} className={i === si ? 'on' : ''} />)}</div>}
     </div>,
     document.body,
   );
