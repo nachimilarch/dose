@@ -72,6 +72,8 @@ export async function provisionOrganization({ name, slug, adminName, adminUserna
       try {
         await admin.query(`CREATE USER ${admin.escape(user)}@${admin.escape(host)} IDENTIFIED BY ${admin.escape(dbPass)}`);
       } catch (e) {
+        // The statement holds the new company's database password: never let it reach a log.
+        if (e.sql) e.sql = '[statement hidden]';
         if (e.code !== 'ER_CANNOT_USER') throw e;
         // That user name is taken: drop only the database we just made, then try another name.
         await admin.query(`DROP DATABASE IF EXISTS \`${name}\``);
