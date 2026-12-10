@@ -11,10 +11,10 @@ import { HeroFx } from '../components/HeroFx';
 import { DoseLogo } from '../components/DoseLogo';
 
 // Per-user plans (2026-12-10). Keep in step with apps/api/src/billing/pricing.js and the config defaults.
-const TRIAL_DAYS = 30, TRIAL_USERS = 5, ANNUAL_OFF = 15, ADDON = 99;
+export const TRIAL_DAYS = 30, TRIAL_USERS = 5, ANNUAL_OFF = 15, ADDON = 99;
 type Cycle = 'monthly' | 'annual';
 type Tier = { id: string; name: string; price: number | null; fit: string; blurb: string; cta: string; to: string; popular?: boolean; lead?: string; items: string[]; soon?: string[]; annualOnly?: boolean };
-const TIERS: Tier[] = [
+export const TIERS: Tier[] = [
   { id: 'trial', name: 'Free trial', price: 0, fit: `${TRIAL_DAYS} days · up to ${TRIAL_USERS} users`, blurb: 'Every feature, add-ons included, so you can run real field days before you pay.', cta: 'Start free trial', to: '/signup',
     items: ['Everything in Growth', 'Billing and Payslips add-ons included', 'Starts after setup, so no days are lost', 'No card needed'] },
   { id: 'starter', name: 'Starter', price: 299, fit: 'For 1 to 15 users', blurb: 'Your reps’ daily field work, with their manager in the loop.', cta: 'Start free trial', to: '/signup',
@@ -46,7 +46,7 @@ const FEATURES = [
   { icon: IoLockClosedOutline, title: 'A private database per company', text: 'Your data lives in its own database, never mixed with another company’s.' },
 ];
 
-const FAQ = [
+export const FAQ = [
   { q: 'When does the free trial start?', a: `After setup. Sign up, add your products, detailing slides, team and doctor lists, then start the ${TRIAL_DAYS}-day trial for up to ${TRIAL_USERS} users, with every feature. Until then your team cannot sign in, and no days are used up.` },
   { q: 'Do reps need to install anything?', a: 'No. DOSE works in the browser on any phone or computer. Location needs a secure (https) connection, which DOSE uses.' },
   { q: 'How is the price worked out?', a: `Per user per month, plus GST. Every active user counts, including your company admin. Starter is ${inr(299)} per user for 1 to 15 users: doctor calls with detailing, GPS attendance, tour planning, expenses and leave. Growth is ${inr(499)} per user for 10 or more users and adds RCPA, campaigns, targets, secondary sales, reports, compliance grades, imports and the AI assistant. Enterprise is ${inr(799)} per user for 50 or more users on an annual contract, with Billing, Payslips and priority support included. Pay yearly and save ${ANNUAL_OFF}%.` },
@@ -86,7 +86,7 @@ export function Landing() {
   const navLink = (id: string, label: string) => (
     <a href={`#${id}`} className={active === id ? 'is-active' : undefined} aria-current={active === id ? 'true' : undefined} onClick={() => setMenu(false)}>{label}</a>
   );
-  useEffect(() => { applyBrand(DEFAULT_BRAND); document.title = 'DOSE · Field-force app for pharma MR teams'; }, []);
+  useEffect(() => { applyBrand(DEFAULT_BRAND); document.title = 'DOSE · Pharma field-force app for MR teams in India'; /* same as PUBLIC_ROUTES '/' in seo/site.ts */ }, []);
   useEffect(() => { const id = window.location.hash.slice(1); if (id) setTimeout(() => document.getElementById(id)?.scrollIntoView(), 50); }, []);
   const annual = cycle === 'annual';
   const perYear = (p: number) => Math.round(p * 12 * (100 - ANNUAL_OFF) / 100);     // annual = 15% off, to the rupee
@@ -301,7 +301,7 @@ export function Landing() {
       <footer className="mk-foot">
         <div className="mk-wrap mk-foot-in">
           <div className="mk-logo"><DoseLogo /><small>Data-centric Operations for Sales Executives</small></div>
-          <nav aria-label="Footer"><a href="#pricing">Pricing</a><a href="#faq">FAQ</a><Link to="/login">Sign in</Link><Link to="/signup">Start free trial</Link><a href="tel:+918686903927">+91 86869 03927</a></nav>
+          <nav aria-label="Footer"><Link to="/features">Features</Link><Link to="/pricing">Pricing</Link><Link to="/faq">FAQ</Link><Link to="/pharma-field-force-software-india">Buyer’s guide</Link><Link to="/login">Sign in</Link><Link to="/signup">Start free trial</Link><a href="tel:+918686903927">+91 86869 03927</a></nav>
           <nav aria-label="Policies" className="mk-foot-legal"><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link><Link to="/dpa">Data processing</Link><Link to="/refund-policy">Cancellation &amp; refunds</Link><Link to="/delivery">Service delivery</Link><Link to="/contact">Contact us</Link></nav>
           <p>© {new Date().getFullYear()} Milarch Pharmacy Private Limited. DOSE is a Milarch Pharmacy Private Limited product.</p>
         </div>

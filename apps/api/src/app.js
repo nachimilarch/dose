@@ -40,7 +40,7 @@ import privacy from './routes/privacy.js';
 import rateLimit from 'express-rate-limit';
 import appDownload from './routes/appDownload.js';
 import billing, { razorpayWebhook } from './routes/billing.js';
-import fs from 'node:fs';
+import { serveWeb } from './web.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -136,12 +136,8 @@ export function createApp() {
 
   app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
-  // Serve the built web app (apps/web/dist) from the same server, with SPA fallback.
-  const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
-  if (fs.existsSync(path.join(webDist, 'index.html'))) {
-    app.use(express.static(webDist, { index: false, maxAge: '1h' }));
-    app.get('/{*splat}', (req, res) => res.sendFile(path.join(webDist, 'index.html')));
-  }
+  // Serve the built web app (apps/web/dist): prerendered public pages, noindex SPA shell for the app (see web.js).
+  serveWeb(app, process.env.WEB_DIST || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist'));
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
     if (err.name === 'MulterError') return res.status(400).json({ error: `Upload problem: ${err.message}` });
