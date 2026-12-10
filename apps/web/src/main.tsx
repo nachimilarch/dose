@@ -139,7 +139,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="parties" element={<Managers><NeedsAddon code="billing"><Parties /></NeedsAddon></Managers>} />
               <Route path="payments" element={<NeedsAddon code="billing"><Collections /></NeedsAddon>} />
               <Route path="hr" element={<AdminOnly><NeedsAddon code="payslips"><Hr /></NeedsAddon></AdminOnly>} />
-              <Route path="handover" element={<AdminOnly><Reassign /></AdminOnly>} />
+              <Route path="handover" element={<Managers><Reassign /></Managers>} />
               <Route path="account" element={<Account />} />
               <Route path="team" element={<Team />} />
               <Route path="billing" element={<AdminOnly><BillingPage /></AdminOnly>} />

@@ -177,9 +177,11 @@ test('tracking: managers see their team\'s latest position and a day\'s route', 
   assert.equal((await call(`/api/tracking/route?userId=${id.rep2}`, { token: mgr })).status, 403);
 });
 
-test('reassign: admin only, hands over doctors/chemists/targets/team, resigns the leaver, guards loops', async () => {
+test('reassign: admin or the leaver\'s manager, hands over doctors/chemists/targets/team, resigns the leaver, guards loops', async () => {
   await call('/api/targets', { token: admin, method: 'PUT', json: { userId: id.rep, productId: id.p1, month: today.slice(0, 7), targetQty: 100, targetValue: 12000 } });
-  assert.equal((await call(`/api/reassign/preview?fromUserId=${id.rep}`, { token: mgr })).status, 403);
+  assert.equal((await call(`/api/reassign/preview?fromUserId=${id.rep}`, { token: mgr })).status, 200, 'rep is in the manager\'s team');
+  assert.equal((await call(`/api/reassign/preview?fromUserId=${id.rep2}`, { token: mgr })).status, 404, 'rep2 is not');
+  assert.equal((await call(`/api/reassign/preview?fromUserId=${id.rep}`, { token: rep2 })).status, 403);
   const pv = (await call(`/api/reassign/preview?fromUserId=${id.rep}`, { token: admin })).body;
   assert.equal(pv.wouldMove.doctors, 3);
   assert.equal((await post('/api/reassign', admin, { fromUserId: id.rep, toUserId: id.rep })).status, 400);
@@ -199,5 +201,6 @@ test('reassign: admin only, hands over doctors/chemists/targets/team, resigns th
   assert.equal((await post('/api/auth/login', null, { company: C, username: 'rep', password: PW })).status, 401, 'the leaver can no longer sign in');
   assert.equal((await call('/api/visits', { token: admin })).body.filter((v) => v.user_id === id.rep).length >= 1, true, 'history stays with the leaver');
   assert.equal((await call('/api/reassign/history', { token: admin })).body[0].moved.doctors, 2);
-  assert.equal((await call('/api/reassign/history', { token: mgr })).status, 403);
+  assert.equal((await call('/api/reassign/history', { token: mgr })).body.length, 1, 'the manager sees handovers of their team');
+  assert.equal((await call('/api/reassign/history', { token: rep2 })).status, 403);
 });

@@ -55,7 +55,7 @@ export const NAV: NavGroup[] = [
     { id: 'team', label: 'Team', to: '/team', icon: IoPeopleCircleOutline, iconOn: IoPeopleCircle, roles: MGR },
     { id: 'payslips', label: 'My payslips', to: '/payslips', icon: IoDocumentTextOutline, iconOn: IoDocumentText, plan: 'payslips' },
     { id: 'hr', label: 'HR & payroll', to: '/hr', icon: IoBriefcaseOutline, iconOn: IoBriefcase, roles: ADMIN, plan: 'payslips' },
-    { id: 'handover', label: 'Handover', to: '/handover', icon: IoSwapHorizontalOutline, iconOn: IoSwapHorizontal, roles: ADMIN },
+    { id: 'handover', label: 'Handover', to: '/handover', icon: IoSwapHorizontalOutline, iconOn: IoSwapHorizontal, roles: MGR },
     { id: 'assistant', label: 'Assistant', to: '/assistant', icon: IoSparklesOutline, iconOn: IoSparkles, plan: 'insights' },
   ] },
   { group: 'Company', tone: 'indigo', items: [
