@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { IoArrowBack, IoCheckmarkCircle, IoChevronBack, IoChevronForward, IoClose, IoLocate, IoNavigateOutline, IoRefresh } from 'react-icons/io5';
+import { IoArrowBack, IoCheckmarkCircle, IoChevronBack, IoChevronForward, IoClose, IoContract, IoExpand, IoLocate, IoNavigateOutline, IoRefresh } from 'react-icons/io5';
 import { api, ApiError, tokenStore } from '../api';
 import { useAuth } from '../auth';
 import { enqueue, isOfflineError, istDate, istTime, queueFor, SLIDE_CACHE } from '../offline';
@@ -81,6 +81,7 @@ export function VisitFlow() {
   const [kit, setKit] = useState<Kit | null>(null);
   const [step, setStep] = useState<Step>('doctor');
   const [shown, setShown] = useState<number[]>([]); // products actually detailed, in order
+  const [picked, setPicked] = useState<number[]>([]); // products the rep chose to detail on this call
   const [result, setResult] = useState<{ distanceM: number; time: string; queued?: boolean } | null>(null);
 
   const load = useCallback(async () => {
@@ -93,7 +94,24 @@ export function VisitFlow() {
   }, [doctorId, toast, me]);
   useEffect(() => { setKit(null); setShown([]); setResult(null); load(); }, [load]);
 
+  // Start with every product ticked, or with what this rep chose for this doctor last time.
+  useEffect(() => {
+    if (!kit) return;
+    const ids = kit.products.map((p) => p.id);
+    let saved: number[] | null = null;
+    try { saved = JSON.parse(localStorage.getItem(`dose.detailPick.${kit.doctor.id}`) || 'null'); } catch { saved = null; }
+    const keep = saved ? ids.filter((i) => saved!.includes(i)) : [];
+    setPicked(keep.length ? keep : ids);
+  }, [kit]);
+  const togglePick = (id: number) => setPicked((list) => {
+    const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
+    try { localStorage.setItem(`dose.detailPick.${kit!.doctor.id}`, JSON.stringify(next)); } catch { /* storage unavailable */ }
+    return next;
+  });
+  const setAllPicked = (on: boolean) => { const next = on ? kit!.products.map((p) => p.id) : []; setPicked(next); try { localStorage.setItem(`dose.detailPick.${kit!.doctor.id}`, JSON.stringify(next)); } catch { /* storage unavailable */ } };
+
   if (!kit) return null;
+  const chosen = kit.products.filter((p) => picked.includes(p.id));
   const d = kit.doctor;
   const pinned = d.latitude != null && d.longitude != null;
   const startDetail = () => (kit.products.length ? setStep('detail') : setStep('check'));
@@ -114,14 +132,28 @@ export function VisitFlow() {
           <dl className="facts">
             <div><dt>Clinic location</dt><dd>{pinned ? <>Pinned{d.locationSetBy ? ` by ${d.locationSetBy}` : ''} <span className="tag approved">Set</span></> : <span className="tag off">Not set yet</span>}</dd></div>
             <div><dt>Reporting radius</dt><dd>{kit.radiusM} m from the clinic</dd></div>
-            <div><dt>Detailing</dt><dd>{kit.products.length ? `${kit.products.length} product${kit.products.length === 1 ? '' : 's'}: ${kit.products.map((p) => p.name).join(', ')}` : 'No slides for this doctor yet'}</dd></div>
+            {!kit.products.length && <div><dt>Detailing</dt><dd>No slides for this doctor yet</dd></div>}
             {d.address && <div><dt>Address</dt><dd>{d.address}</dd></div>}
           </dl>
+          {kit.canReport && kit.products.length > 0 && (
+            <fieldset className="pick-products">
+              <legend>Products to detail <span className="muted">({chosen.length} of {kit.products.length} selected)</span></legend>
+              {kit.products.length > 1 && <div className="pick-all"><button type="button" className="linklike" onClick={() => setAllPicked(true)}>Select all</button> · <button type="button" className="linklike" onClick={() => setAllPicked(false)}>Clear</button></div>}
+              <div className="pick-list">
+                {kit.products.map((p) => (
+                  <label key={p.id} className={picked.includes(p.id) ? 'on' : ''}>
+                    <input type="checkbox" checked={picked.includes(p.id)} onChange={() => togglePick(p.id)} />
+                    <span className="pn">{p.name}</span><span className="muted">{p.slides.length} slide{p.slides.length === 1 ? '' : 's'}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
           {!kit.canReport && <div className="banner warn" style={{ marginTop: 16 }}>This doctor is assigned to someone in your team. Only the assigned person can report the call.</div>}
           {kit.canReport && (
             <div className="visit-actions">
               {pinned
-                ? <button className="btn primary big" onClick={startDetail}>{kit.products.length ? 'Start detailing' : 'Go to location check'}</button>
+                ? <button className="btn primary big" disabled={kit.products.length > 0 && !chosen.length} onClick={startDetail}>{kit.products.length ? (chosen.length ? `Start detailing (${chosen.length} product${chosen.length === 1 ? '' : 's'})` : 'Select a product to start') : 'Go to location check'}</button>
                 : <button className="btn primary big" onClick={() => setStep('pin')}><IoLocate /> Set clinic location</button>}
               {!pinned && <p className="muted">First visit to this doctor: you'll save the clinic's location from where you stand. Every report after this must be made within {kit.radiusM} m of it.</p>}
             </div>
@@ -129,14 +161,14 @@ export function VisitFlow() {
         </section>
       )}
 
-      {step === 'pin' && <PinStep kit={kit} onBack={() => setStep('doctor')} onPinned={async () => { await load(); startDetail(); }} />}
+      {step === 'pin' && <PinStep kit={kit} onBack={() => setStep('doctor')} onPinned={async () => { await load(); setStep('doctor'); }} />}
 
       {step === 'detail' && (
-        <Viewer products={kit.products} onClose={() => setStep('doctor')} onDone={(seen) => { setShown(seen); setStep('check'); }} />
+        <Viewer key={chosen.map((p) => p.id).join('-')} products={chosen} onClose={() => setStep('doctor')} onDone={(seen) => { setShown(seen); setStep('check'); }} />
       )}
 
       {step === 'check' && (
-        <CheckStep kit={kit} productIds={shown} onBackToDetail={kit.products.length ? () => setStep('detail') : undefined}
+        <CheckStep kit={kit} productIds={shown} onBackToDetail={chosen.length ? () => setStep('detail') : undefined}
           onReset={async () => { await load(); setStep('pin'); }}
           onReported={(r) => { setResult(r); setStep('done'); }} />
       )}
@@ -188,12 +220,13 @@ function Viewer({ products, onClose, onDone }: { products: Product[]; onClose: (
   const all = useMemo(() => products.flatMap((p) => p.slides), [products]); // stable, or the slides refetch on every render
   const urls = useSlideUrls(all, true);
   const touch = useRef<number | null>(null);
+  const [zoom, setZoom] = useState(false); // enlarge the slide, scroll to read small print
   const prod = products[pi];
   const slide = prod?.slides[si];
   const isLast = pi === products.length - 1 && si === prod.slides.length - 1;
 
   const go = useCallback((p: number, s: number) => {
-    setPi(p); setSi(s);
+    setPi(p); setSi(s); setZoom(false);
     setSeen((list) => (list.includes(products[p].id) ? list : [...list, products[p].id]));
   }, [products]);
   const next = useCallback(() => {
@@ -217,7 +250,7 @@ function Viewer({ products, onClose, onDone }: { products: Product[]; onClose: (
   const onTouchStart = (e: TouchEvent) => { touch.current = e.touches[0].clientX; };
   const onTouchEnd = (e: TouchEvent) => {
     const x0 = touch.current; touch.current = null;
-    if (x0 == null) return;
+    if (x0 == null || zoom) return;
     const dx = e.changedTouches[0].clientX - x0;
     if (Math.abs(dx) > 40) { if (dx < 0) next(); else prev(); }
   };
@@ -228,9 +261,10 @@ function Viewer({ products, onClose, onDone }: { products: Product[]; onClose: (
       <header>
         <button className="vbtn" onClick={onClose} aria-label="Close detailing"><IoClose size={22} /></button>
         <div className="vtitle"><strong>{prod?.name}</strong><span>Slide {si + 1} of {prod?.slides.length} · product {pi + 1} of {products.length}</span></div>
+        <button className="vbtn" onClick={() => setZoom((z) => !z)} aria-pressed={zoom} aria-label={zoom ? 'Fit slide to screen' : 'Enlarge slide'}>{zoom ? <IoContract size={22} /> : <IoExpand size={22} />}</button>
         <button className="btn accent" onClick={() => onDone(seen)}>{isLast ? 'Done, check location' : 'Finish detailing'}</button>
       </header>
-      <div className="stage-area" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      <div className={`stage-area${zoom ? ' zoomed' : ''}`} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
         {slide && (urls[slide.id] ? <img src={urls[slide.id]} alt={`${prod.name}, slide ${si + 1}`} draggable={false} /> : <div className="vload">Loading slide…</div>)}
         <button className="tap left" onClick={prev} aria-label="Previous slide" disabled={pi === 0 && si === 0}><IoChevronBack size={28} /></button>
         <button className="tap right" onClick={next} aria-label="Next slide" disabled={isLast}><IoChevronForward size={28} /></button>

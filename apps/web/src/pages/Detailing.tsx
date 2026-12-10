@@ -2,13 +2,13 @@ import { useCallback, useEffect, useState, type DragEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, tokenStore } from '../api';
 import { useAuth } from '../auth';
-import { errMsg, useToast } from '../components/ui';
+import { Modal, errMsg, useToast } from '../components/ui';
 
 type Asset = { id: number; original_name: string | null; url: string };
 type Product = { id: number; code: string; name: string };
 
 /** <img> can't send the login token, so fetch the bytes with it and show them from memory. */
-function AuthImage({ src, alt }: { src: string; alt: string }) {
+function AuthImage({ src, alt, className, onClick }: { src: string; alt: string; className?: string; onClick?: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     let revoked: string | null = null; let live = true;
@@ -18,7 +18,7 @@ function AuthImage({ src, alt }: { src: string; alt: string }) {
       .catch(() => {});
     return () => { live = false; if (revoked) URL.revokeObjectURL(revoked); };
   }, [src]);
-  return url ? <img src={url} alt={alt} /> : <img alt="" />;
+  return url ? <img src={url} alt={alt} className={className} onClick={onClick} /> : <img alt="" />;
 }
 
 /** Which doctor specialities see this product during a call, and its position in the slide sequence. */
@@ -69,6 +69,7 @@ export function Detailing() {
   const [assets, setAssets] = useState<Asset[] | null>(null);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<{ asset: Asset; n: number } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -119,11 +120,12 @@ export function Detailing() {
         {id && <Audience productId={id} isAdmin={isAdmin} />}
         {assets && assets.length > 0 && (
           <div className="gallery">{assets.map((a, i) => (
-            <figure key={a.id}><AuthImage src={a.url} alt={a.original_name ?? `Slide ${i + 1}`} />
+            <figure key={a.id}><AuthImage src={a.url} alt={a.original_name ?? `Slide ${i + 1}`} onClick={() => setPreview({ asset: a, n: i + 1 })} />
               <figcaption><span className="muted">Slide {i + 1}</span>{isAdmin && <button className="btn quiet danger" onClick={() => remove(a)}>Delete</button>}</figcaption></figure>
           ))}</div>
         )}
       </section>
+      {preview && <Modal title={`${product?.name ?? 'Slide'}, slide ${preview.n}`} onClose={() => setPreview(null)}><AuthImage src={preview.asset.url} alt={`Slide ${preview.n}`} className="slide-preview" /></Modal>}
     </>
   );
 }

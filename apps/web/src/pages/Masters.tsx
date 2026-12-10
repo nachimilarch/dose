@@ -61,32 +61,6 @@ function AddDialog({ cfg, existing, onDone, onClose }: { cfg: Cfg; existing?: Ro
   );
 }
 
-/** Reps keep a doctor's contact details current (Cipher2.0's Edit on the doctor list): phone, address, birthday, anniversary. */
-function DetailsDialog({ doc, onDone, onClose }: { doc: Row; onDone: () => void; onClose: () => void }) {
-  const toast = useToast();
-  const [f, setF] = useState({ phone: doc.phone ?? '', address: doc.address ?? '', birthday: doc.birthday ? String(doc.birthday).slice(0, 10) : '', anniversary: doc.anniversary ? String(doc.anniversary).slice(0, 10) : '' });
-  const [busy, setBusy] = useState(false); const [error, setError] = useState('');
-  async function submit(e: FormEvent) {
-    e.preventDefault(); setBusy(true); setError('');
-    try { await api(`/doctors/${doc.id}/details`, { method: 'PATCH', json: { phone: f.phone || null, address: f.address || null, birthday: f.birthday || null, anniversary: f.anniversary || null } }); toast('Saved'); onDone(); }
-    catch (err) { setError(errMsg(err)); } finally { setBusy(false); }
-  }
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((s) => ({ ...s, [k]: e.target.value }));
-  return (
-    <Modal title={`Edit ${doc.name}`} onClose={onClose} footer={<><button className="btn" type="button" onClick={onClose}>Cancel</button><button className="btn primary" form="details-form" disabled={busy}>Save</button></>}>
-      <form id="details-form" onSubmit={submit}>
-        <div className="row">
-          <Field label="Phone"><input className="input" inputMode="tel" value={f.phone} onChange={set('phone')} maxLength={20} /></Field>
-          <Field label="Birthday"><input className="input" type="date" value={f.birthday} onChange={set('birthday')} /></Field>
-          <Field label="Anniversary"><input className="input" type="date" value={f.anniversary} onChange={set('anniversary')} /></Field>
-        </div>
-        <Field label="Address"><input className="input" value={f.address} onChange={set('address')} maxLength={255} /></Field>
-        {error && <p className="error-text" role="alert">{error}</p>}
-      </form>
-    </Modal>
-  );
-}
-
 function MasterList({ cfg }: { cfg: Cfg }) {
   const { me } = useAuth();
   const toast = useToast();
@@ -99,7 +73,6 @@ function MasterList({ cfg }: { cfg: Cfg }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Row | null>(null);
   const [importing, setImporting] = useState(false);
-  const [detailsOf, setDetailsOf] = useState<Row | null>(null);
   async function removeMine(r: Row) {
     if (!confirm(`Remove ${r.name} from your list? Your future plans for this doctor are removed too; past calls stay.`)) return;
     try { await api(`/doctors/${r.id}/assignments/${me!.user.id}`, { method: 'DELETE' }); toast('Removed from your list'); load(); } catch (e) { toast(errMsg(e), true); }
@@ -127,13 +100,12 @@ function MasterList({ cfg }: { cfg: Cfg }) {
         {rows && rows.length === 0
           ? <Empty title={`No ${cfg.title.toLowerCase()} yet`} text={isAdmin ? 'Import your list from a spreadsheet, or add them one by one.' : cfg.path === 'doctors' ? 'Add the doctors you visit, or ask your manager to assign them.' : 'Nothing has been assigned to you yet.'} />
           : <div className="table-wrap"><table className="grid"><thead><tr>{cfg.columns.map((c) => <th key={c.key}>{c.label}</th>)}{cfg.path === 'doctors' && <><th>Ex-station</th><th /></>}</tr></thead>
-            <tbody>{shown.map((r) => <tr key={r.id}>{cfg.columns.map((c, i) => <td key={c.key}>{i === 0 ? <strong>{r[c.key]}</strong> : (r[c.key] ?? '–')}</td>)}{cfg.path === 'doctors' && <><td>{r.ex_station ? <span className="tag pending">Ex-station</span> : '–'}</td><td className="r nowrap">{rep
-              ? <><button className="btn quiet" onClick={() => setDetailsOf(r)} aria-label={`Edit ${r.name}`}>Edit</button><button className="btn quiet danger" onClick={() => removeMine(r)} aria-label={`Remove ${r.name} from my list`}>Remove</button></>
+            <tbody>{shown.map((r) => <tr key={r.id}>{cfg.columns.map((c, i) => <td key={c.key} data-l={c.label}>{i === 0 ? <strong>{r[c.key]}</strong> : (r[c.key] ?? '–')}</td>)}{cfg.path === 'doctors' && <><td data-l="Ex-station">{r.ex_station ? <span className="tag pending">Ex-station</span> : '–'}</td><td className="r nowrap act">{rep
+              ? <><button className="btn quiet danger" onClick={() => removeMine(r)} aria-label={`Remove ${r.name} from my list`}>Remove</button></>
               : <><button className="btn quiet" onClick={() => setEditing(r)} aria-label={`Edit ${r.name}`}>Edit</button>{isAdmin && <button className="btn quiet danger" onClick={() => removeDoctor(r)} aria-label={`Delete ${r.name}`}>Delete</button>}</>}</td></>}</tr>)}</tbody></table></div>}
       </section>
       {adding && <AddDialog cfg={cfg} onClose={() => setAdding(false)} onDone={() => { setAdding(false); load(); }} />}
       {editing && <AddDialog cfg={cfg} existing={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); load(); }} />}
-      {detailsOf && <DetailsDialog doc={detailsOf} onClose={() => setDetailsOf(null)} onDone={() => { setDetailsOf(null); load(); }} />}
       {importing && <ImportDialog path={cfg.path} noun={cfg.noun} intro={cfg.importIntro} onClose={() => setImporting(false)} onDone={load} />}
     </>
   );

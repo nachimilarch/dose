@@ -188,9 +188,9 @@ test('Cipher2.0 parity: reps keep their own doctor list; managers plan and repor
   const mine = (await post('/api/doctors', rep, { name: 'Dr Own', category: 'GP', assignTo: [ids.rep2] })).body.id;
   assert.ok((await call('/api/doctors?mine=1', { token: rep })).body.some((d) => d.id === mine));
   assert.ok(!(await call('/api/doctors?mine=1', { token: rep2 })).body.some((d) => d.id === mine));
-  // ...edits its contact details (not the name), and can take it off the list.
-  assert.equal((await call(`/api/doctors/${mine}/details`, { token: rep, method: 'PATCH', json: { phone: '98450 00000', birthday: '1980-05-01' } })).status, 200);
-  assert.equal((await call(`/api/doctors/${mine}/details`, { token: rep, method: 'PATCH', json: { name: 'X' } })).status, 400);
+  // ...but cannot edit doctors (L2/L3/admin only).
+  assert.equal((await call(`/api/doctors/${mine}/details`, { token: rep, method: 'PATCH', json: { phone: '98450 00000', birthday: '1980-05-01' } })).status, 403, 'reps cannot edit doctors');
+  assert.equal((await call(`/api/doctors/${mine}/details`, { token: rep, method: 'PATCH', json: { name: 'X' } })).status, 403);
   assert.equal((await call(`/api/doctors/${mine}/details`, { token: rep2, method: 'PATCH', json: { phone: '1' } })).status, 403);
   // A manager may only add doctors for their own team.
   assert.equal((await post('/api/doctors', mgr, { name: 'Dr Team', assignTo: [ids.rep] })).status, 201);

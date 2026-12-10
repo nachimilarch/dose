@@ -19,3 +19,6 @@ apps/mobile/android/build/
 apps/mobile/android/.gradle/
 *.apk
 _removed-from-cipher2.0/
+
+# Razorpay key export, never commit
+rzp-key.csv

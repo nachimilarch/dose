@@ -37,9 +37,9 @@ router.get('/doctors', async (req, res) => {
   }
   const ids = [req.user.id, ...(await teamUserIds(req.db, req.user.id))];
   const [rows] = await req.db.query(
-    `SELECT DISTINCT d.* FROM doctors d JOIN doctor_assignments a ON a.doctor_id = d.id
-      WHERE d.is_active = 1 AND a.user_id IN (?) ORDER BY d.name`,
-    [ids]
+    `SELECT DISTINCT d.* FROM doctors d LEFT JOIN doctor_assignments a ON a.doctor_id = d.id
+      WHERE d.is_active = 1 AND (a.user_id IN (?) OR d.added_by IN (?)) ORDER BY d.name`,
+    [ids, ids]
   );
   res.json(rows);
 });
@@ -81,14 +81,14 @@ async function canTouchDoctor(req, doctorId) {
   return ids.some((i) => team.includes(i));
 }
 
-// Reps keep a doctor's phone, birthday, anniversary and address up to date (Cipher2.0's Edit on the doctor list).
+// Managers (L2/L3) and admin keep a doctor's phone, birthday, anniversary and address up to date. Reps (L1) cannot edit doctors.
 const detailsSchema = z.object({
   phone: z.string().trim().max(20).nullable().optional(),
   address: z.string().trim().max(255).nullable().optional(),
   birthday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   anniversary: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 }).strict();
-router.patch('/doctors/:id/details', async (req, res) => {
+router.patch('/doctors/:id/details', requireRole('admin', 'L3', 'L2'), async (req, res) => {
   const p = detailsSchema.safeParse(req.body);
   if (!p.success) return res.status(400).json({ error: p.error.issues[0].message });
   const id = Number(req.params.id);
@@ -116,7 +116,8 @@ router.put('/doctors/:id', requireRole('admin', 'L3', 'L2'), async (req, res) =>
   const d = body.data, id = Number(req.params.id);
   if (req.user.role !== 'admin') {
     const ids = [req.user.id, ...(await teamUserIds(req.db, req.user.id))];
-    const [[ok]] = await req.db.query('SELECT 1 AS ok FROM doctor_assignments WHERE doctor_id = ? AND user_id IN (?) LIMIT 1', [id, ids]);
+    // In your team, or added by you / your team (a doctor nobody is assigned to yet would otherwise be locked).
+    const [[ok]] = await req.db.query('SELECT 1 AS ok FROM doctors d WHERE d.id = ? AND (d.added_by IN (?) OR EXISTS (SELECT 1 FROM doctor_assignments a WHERE a.doctor_id = d.id AND a.user_id IN (?))) LIMIT 1', [id, ids, ids]);
     if (!ok) return res.status(403).json({ error: 'That doctor is not in your team' });
   }
   try {
