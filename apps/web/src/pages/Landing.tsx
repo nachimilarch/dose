@@ -101,7 +101,7 @@ export function Landing() {
     <div className="mk">
       <header className={`mk-nav${scrolled ? ' is-scrolled' : ''}${menu ? ' is-open' : ''}`}>
         <div className="mk-wrap mk-nav-in">
-          <a href="#top" className="mk-logo" aria-label="DOSE home" onClick={() => setMenu(false)}><DoseLogo title={null} /><small>by Milarch Tech</small></a>
+          <a href="#top" className="mk-logo" aria-label="DOSE home" onClick={() => setMenu(false)}><DoseLogo title={null} /><small>by Milarch</small></a>
           <nav id="mk-menu" className={menu ? 'open' : ''} aria-label="Site">
             <div className="mk-nav-links">
               {navLink('how', 'How it works')}
@@ -303,7 +303,7 @@ export function Landing() {
           <div className="mk-logo"><DoseLogo /><small>Data-centric Operations for Sales Executives</small></div>
           <nav aria-label="Footer"><Link to="/features">Features</Link><Link to="/pricing">Pricing</Link><Link to="/faq">FAQ</Link><Link to="/pharma-field-force-software-india">Buyer’s guide</Link><Link to="/login">Sign in</Link><Link to="/signup">Start free trial</Link><a href="tel:+918686903927">+91 86869 03927</a></nav>
           <nav aria-label="Policies" className="mk-foot-legal"><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link><Link to="/dpa">Data processing</Link><Link to="/refund-policy">Cancellation &amp; refunds</Link><Link to="/delivery">Service delivery</Link><Link to="/contact">Contact us</Link></nav>
-          <p>© {new Date().getFullYear()} Milarch Pharmacy Private Limited. DOSE is a Milarch Pharmacy Private Limited product.</p>
+          <p>© {new Date().getFullYear()} Milarch Pharmacy Private Limited. DOSE is a Milarch product.</p>
         </div>
       </footer>
     </div>

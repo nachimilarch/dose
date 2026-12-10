@@ -48,7 +48,7 @@ function PublicPage({ children, lead }: { children: ReactNode; lead?: ReactNode 
       </main>
       <footer className="pb-foot">
         <div className="pb-wrap">
-          <p className="pb-foot-what"><strong>{ENTITY.name}</strong> ({ENTITY.expanded}) is pharma field-force automation software made by {BIZ.legalName}, Hyderabad, India.</p>
+          <p className="pb-foot-what"><strong>{ENTITY.name}</strong> ({ENTITY.expanded}) is pharma field-force automation software made by {ENTITY.maker}, Hyderabad, India.</p>
           <nav aria-label="Footer"><Link to="/">Home</Link>{NAV.map((n) => <Link key={n.to} to={n.to}>{n.label}</Link>)}<Link to="/contact">Contact us</Link><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link><Link to="/dpa">Data processing</Link><Link to="/refund-policy">Cancellation &amp; refunds</Link><Link to="/delivery">Service delivery</Link></nav>
           <p>© {new Date().getFullYear()} {BIZ.legalName}. {BIZ.phone} · {BIZ.email}</p>
         </div>
@@ -221,7 +221,7 @@ export function Guide() {
   return (
     <PublicPage lead={<header className="pb-hero"><h1>Pharma field-force software in India: a buyer’s guide</h1>
       <p className="pb-lead">What sales force automation (SFA) software should do for an Indian pharma field force, what to ask before you buy, and how to test it with your own team.</p>
-      <p className="pb-small">By {BIZ.legalName}, makers of DOSE · Published <time dateTime={GUIDE_PUBLISHED}>10 December 2026</time></p></header>}>
+      <p className="pb-small">By {ENTITY.maker}, makers of DOSE · Published <time dateTime={GUIDE_PUBLISHED}>10 December 2026</time></p></header>}>
       <article className="pb-article">
         <section className="pb-sec">
           <h2>What pharma field-force software is</h2>

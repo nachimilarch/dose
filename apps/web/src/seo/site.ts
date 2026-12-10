@@ -16,8 +16,7 @@ export const ENTITY = {
   oneLine:
     'DOSE is a field-force automation (SFA) app for pharmaceutical sales teams in India: day plans, e-detailing, geofenced doctor-call reports, GPS attendance, RCPA, targets and manager dashboards, with optional GST billing and payslips.',
   audience: 'Pharma companies in India with medical representatives (MRs), area and regional managers, and their sales heads.',
-  maker: BIZ.legalName,
-  makerAlt: 'Milarch Tech',
+  maker: 'Milarch', // public brand name; the legal name stays on policy pages and in legalName
   ...BIZ,
 };
 
@@ -53,7 +52,7 @@ export const PUBLIC_ROUTES: PublicRoute[] = [
     title: 'Pharma field-force software in India: a buyer’s guide · DOSE',
     description: 'What pharma SFA software should do for Indian MR teams: verified doctor calls, attendance, tour plans, RCPA, compliance and GST billing, and how to evaluate it in a trial.' },
   { path: '/contact', kind: 'legal', crumb: 'Contact us', changefreq: 'yearly', priority: 0.5,
-    title: 'Contact us · DOSE', description: `Contact ${BIZ.legalName}, the company behind DOSE: phone ${BIZ.phone}, email ${BIZ.email}, Hyderabad, Telangana, India.` },
+    title: 'Contact us · DOSE', description: `Contact Milarch, the company behind DOSE: phone ${BIZ.phone}, email ${BIZ.email}, Hyderabad, Telangana, India.` },
   { path: '/terms', kind: 'legal', crumb: 'Terms of Service', changefreq: 'yearly', priority: 0.3,
     title: 'Terms of Service · DOSE', description: `Terms of Service for DOSE, the pharma field-force app operated by ${BIZ.legalName}.` },
   { path: '/privacy', kind: 'legal', crumb: 'Privacy Policy', changefreq: 'yearly', priority: 0.3,
@@ -72,7 +71,7 @@ export const routeFor = (path: string) => PUBLIC_ROUTES.find((r) => r.path === p
 export type QA = { q: string; a: string };
 export const FAQ_GROUPS: { title: string; items: QA[] }[] = [
   { title: 'About DOSE', items: [
-    { q: 'What is DOSE?', a: `${ENTITY.oneLine} It is made by ${BIZ.legalName} in Hyderabad, India. DOSE stands for ${ENTITY.expanded}.` },
+    { q: 'What is DOSE?', a: `${ENTITY.oneLine} It is made by ${ENTITY.maker} in Hyderabad, India. DOSE stands for ${ENTITY.expanded}.` },
     { q: 'Who is DOSE for?', a: 'Pharma companies in India that run a field force of medical representatives (MRs) with area and regional managers: from a small team of a few reps to field forces of a hundred or more. Distributors that also need GST billing can add the Billing module.' },
     { q: 'Is DOSE a pharma SFA (sales force automation) or CRM tool?', a: 'Yes. DOSE covers the daily work of a pharma field force: tour and day plans, doctor and chemist calls with e-detailing, verified call reports, attendance, expenses and leave, RCPA, targets, secondary sales and manager reports. It is built for the Indian pharma call flow rather than adapted from a general CRM.' },
     { q: 'Do reps need to install an app?', a: 'No. DOSE works in the browser on any Android phone, iPhone or computer. Location features need a secure (https) connection, which DOSE uses.' },
@@ -115,7 +114,7 @@ const appId = `${ORIGIN}/#software`;
 
 export function organization() {
   return {
-    '@type': 'Organization', '@id': orgId, name: BIZ.legalName, alternateName: ENTITY.makerAlt, url: ORIGIN,
+    '@type': 'Organization', '@id': orgId, name: ENTITY.maker, legalName: BIZ.legalName, url: ORIGIN,
     logo: { '@type': 'ImageObject', url: `${ORIGIN}/icon-512.png`, width: 512, height: 512 },
     email: BIZ.email, telephone: BIZ.phone, taxID: BIZ.gstin,
     address: { '@type': 'PostalAddress', streetAddress: '28-148/7, Dinakar Nagar, Vinayak Nagar, Ramakrishna Puram', addressLocality: 'Hyderabad', addressRegion: 'Telangana', postalCode: '500056', addressCountry: 'IN' },
@@ -180,13 +179,13 @@ export function llmsTxt() {
   const pages = PUBLIC_ROUTES.filter((r) => r.kind !== 'legal' || r.path === '/contact');
   return `# DOSE
 
-> ${ENTITY.oneLine} Made by ${BIZ.legalName} (Hyderabad, India). Priced per user per month plus GST: Starter ₹${PRICES.starter}, Growth ₹${PRICES.growth}, Enterprise ₹${PRICES.enterprise}. ${TRIAL_DAYS}-day free trial.
+> ${ENTITY.oneLine} Made by ${ENTITY.maker} (Hyderabad, India). Priced per user per month plus GST: Starter ₹${PRICES.starter}, Growth ₹${PRICES.growth}, Enterprise ₹${PRICES.enterprise}. ${TRIAL_DAYS}-day free trial.
 
 Key facts:
 - Name: DOSE (${ENTITY.expanded}). Website: ${ORIGIN}/
 - What it is: pharma sales force automation (SFA) and field-force management software, used in the browser on any phone or computer.
 - Who it is for: ${ENTITY.audience}
-- Maker: ${BIZ.legalName}, ${BIZ.address}. Phone ${BIZ.phone}, email ${BIZ.email}.
+- Maker: ${ENTITY.maker} (legal name ${BIZ.legalName}), ${BIZ.address}. Phone ${BIZ.phone}, email ${BIZ.email}.
 - Pricing (per user per month, plus GST): Starter ₹${PRICES.starter} (1 to 15 users), Growth ₹${PRICES.growth} (10 or more users), Enterprise ₹${PRICES.enterprise} (50 or more users, annual contract, Billing and Payslips included). Billing and Payslips add-ons ₹${ADDON} each on Starter and Growth. ${ANNUAL_OFF}% off when paid yearly (Starter and Growth). Free trial: ${TRIAL_DAYS} days, up to ${TRIAL_USERS} users, every feature, no card, starts after setup.
 - Not included today: e-invoice (IRN) and e-way bill generation, PF/ESI/TDS in payslips, two-factor sign-in for company admins.
 
