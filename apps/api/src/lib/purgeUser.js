@@ -35,6 +35,7 @@ export const OWN = [
   ['notifications', 'user_id'],
   ['push_tokens', 'user_id'],
   ['ai_usage', 'user_id'],
+  ['consents', 'user_id'], // their notice acknowledgements go with them
 ];
 
 // Company records and other people's records where this person only entered or approved something:
@@ -51,6 +52,7 @@ export const KEEP = [
   'detailing_assets.uploaded_by', 'import_jobs.created_by',
   'reassignments.to_user_id', 'reassignments.initiated_by',
   'audit_log.user_id',
+  'privacy_requests.created_by', 'privacy_requests.handled_by',
 ];
 
 /** What would be lost: [{ label, count }] for the kinds of record this person actually has. */

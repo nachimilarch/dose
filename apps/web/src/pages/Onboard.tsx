@@ -230,8 +230,13 @@ export function Onboard() {
       input: 'password', placeholder: 'Password', onText: (t) => {
         if (t.length < 10) return void askPassword('That password is too short. Use at least 10 characters.');
         if (t.length > 128) return void askPassword('That password is too long.');
-        d.current.password = t; void createWorkspace();
+        d.current.password = t; void askTerms();
       },
+    });
+  }
+  async function askTerms() {
+    await ask([<>Before I create it: please read the <Link to="/terms" target="_blank">Terms of Service</Link>, the <Link to="/privacy" target="_blank">Privacy Policy</Link> and the <Link to="/dpa" target="_blank">Data Processing Addendum</Link>. You accept them for your company.</>], {
+      chips: [{ label: 'I agree, create my workspace', primary: true, onPick: () => void createWorkspace() }, { label: 'Change my details', onPick: () => void askCompany() }],
     });
   }
   async function createWorkspace() {
@@ -239,7 +244,7 @@ export function Onboard() {
     await say(<>Creating a private workspace for <strong>{x.company}</strong>…</>);
     setTyping(true);
     try {
-      await api('/signup', { json: { companyName: x.company, companyCode: x.code, adminName: x.adminName, adminUsername: x.username, adminEmail: x.email, password: x.password } });
+      await api('/signup', { json: { companyName: x.company, companyCode: x.code, adminName: x.adminName, adminUsername: x.username, adminEmail: x.email, password: x.password, acceptTerms: true } });
       const r = await api<{ token: string }>('/auth/login', { json: { company: x.code, username: x.username, password: x.password } });
       try { localStorage.setItem('cipher.company', x.code); } catch { /* ignore */ }
       x.password = '';
@@ -249,8 +254,8 @@ export function Onboard() {
       setTyping(false);
       const m = errMsg(e);
       if (e instanceof ApiError && e.status === 409 || /company code/i.test(m)) return void askCode(m);
-      if (/username/i.test(m)) return void askUsername(m);
       if (/password/i.test(m)) return void askPassword(m);
+      if (/username/i.test(m)) return void askUsername(m);
       if (/email/i.test(m)) return void askEmail(m);
       if (/name/i.test(m)) return void askCompany(false, m);
       const serverSide = e instanceof ApiError && e.status >= 500;

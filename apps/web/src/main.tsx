@@ -28,6 +28,7 @@ import { Products } from './pages/Products';
 import { Detailing } from './pages/Detailing';
 import { Team } from './pages/Team';
 import { Settings } from './pages/Settings';
+import { PrivacyTools } from './pages/PrivacyTools';
 import { BillingPage } from './pages/Billing';
 import { Forgot, Reset, VerifyEmail } from './pages/Recover';
 import { Account } from './pages/Account';
@@ -96,7 +97,7 @@ createRoot(document.getElementById('root')!).render(
           <Routes>
             <Route path="/platform/*" element={<PlatformApp />} />
             <Route path="/login" element={<Login />} />
-            {['/terms', '/privacy', '/refund-policy', '/delivery', '/contact'].map((p) => <Route key={p} path={p} element={<Legal />} />)}
+            {['/terms', '/privacy', '/dpa', '/refund-policy', '/delivery', '/contact'].map((p) => <Route key={p} path={p} element={<Legal />} />)}
             <Route path="/signup" element={<Onboard />} />
             <Route path="/signup/form" element={<Signup />} />
             <Route path="/forgot" element={<Forgot />} />
@@ -144,6 +145,7 @@ createRoot(document.getElementById('root')!).render(
               <Route path="team" element={<Team />} />
               <Route path="billing" element={<AdminOnly><BillingPage /></AdminOnly>} />
               <Route path="settings" element={<AdminOnly><Settings /></AdminOnly>} />
+              <Route path="privacy-tools" element={<AdminOnly><PrivacyTools /></AdminOnly>} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

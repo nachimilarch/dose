@@ -85,6 +85,7 @@ export function Signup() {
   const { signIn } = useAuth();
   const nav = useNavigate();
   const [f, setF] = useState({ companyName: '', companyCode: '', adminName: '', adminUsername: '', adminEmail: '', password: '' });
+  const [agreed, setAgreed] = useState(false);
   const [codeTouched, setCodeTouched] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -95,7 +96,7 @@ export function Signup() {
     e.preventDefault();
     setBusy(true); setError('');
     try {
-      await api('/signup', { json: { ...f, companyCode: code } });
+      await api('/signup', { json: { ...f, companyCode: code, acceptTerms: agreed } });
       const r = await api<{ token: string }>('/auth/login', { json: { company: code, username: f.adminUsername, password: f.password } });
       try { localStorage.setItem('cipher.company', code); } catch { /* ignore */ }
       await signIn(r.token);
@@ -122,8 +123,12 @@ export function Signup() {
           </div>
           <Field label="Email"><input className="input" type="email" value={f.adminEmail} onChange={set('adminEmail')} required /></Field>
           <Field label="Password" hint="At least 10 characters."><input className="input" type="password" value={f.password} onChange={set('password')} required minLength={10} autoComplete="new-password" /></Field>
+          <label className="check-line">
+            <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} required />
+            <span>I agree, for my company, to the <Link to="/terms" target="_blank">Terms of Service</Link>, the <Link to="/privacy" target="_blank">Privacy Policy</Link> and the <Link to="/dpa" target="_blank">Data Processing Addendum</Link>.</span>
+          </label>
           {error && <p className="error-text" role="alert">{error}</p>}
-          <button className="btn primary" disabled={busy}>{busy ? 'Creating workspace…' : 'Create workspace'}</button>
+          <button className="btn primary" disabled={busy || !agreed}>{busy ? 'Creating workspace…' : 'Create workspace'}</button>
           <p className="switch muted">Already have a workspace? <Link to="/login">Sign in</Link></p>
         </form>
       </div>

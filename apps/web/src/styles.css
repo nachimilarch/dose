@@ -835,3 +835,12 @@ body.detailing-open .viewer { visibility: visible; }
 .gallery img { aspect-ratio: 4 / 3; object-fit: contain; cursor: zoom-in; }
 .slide-preview { width: 100%; height: auto; max-height: 80vh; object-fit: contain; display: block; }
 .modal:has(.slide-preview) { max-width: min(1100px, 96vw); }
+
+/* Privacy and consent (2026-12-10) */
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.small { font-size: 12.5px; }
+.check-line { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 14px; font-size: 13.5px; line-height: 1.45; }
+.check-line input { margin-top: 3px; flex: none; }
+.notice-body ul { margin: 8px 0 12px 18px; }
+.notice-body li { margin: 4px 0; }
+.notice-body p { margin: 0 0 10px; }

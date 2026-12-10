@@ -10,6 +10,8 @@ import { orgAddonCodes } from '../billing/pricing.js';
 import { orgInSetup } from '../middleware/auth.js';
 import { config } from '../config.js';
 import { sendVerification } from './account.js';
+import { passwordProblem } from '../lib/passwordPolicy.js';
+import { LEGAL_VERSIONS } from '../lib/legal.js';
 
 const router = Router();
 
@@ -23,6 +25,8 @@ const signupSchema = z.object({
   adminUsername: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,50}$/, 'Username: 3-50 letters, digits, . _ -'),
   adminEmail: z.string().trim().toLowerCase().email().max(190),
   password: z.string().min(10, 'Password must be at least 10 characters').max(128),
+  // The sign-up form sends true once the admin ticks "I agree to the Terms and Privacy Policy"; the accepted versions are recorded.
+  acceptTerms: z.boolean().optional(),
 });
 
 // Public: a company registers itself. Phase 2 adds email verification before provisioning.
@@ -30,6 +34,8 @@ router.post('/signup', limiter(10, 60 * 60 * 1000), async (req, res) => {
   const body = signupSchema.safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
   const d = body.data;
+  const weak = passwordProblem(d.password, { username: d.adminUsername, company: d.companyCode || slugify(d.companyName) });
+  if (weak) return res.status(400).json({ error: weak });
   try {
     const org = await provisionOrganization({
       name: d.companyName,
@@ -40,6 +46,10 @@ router.post('/signup', limiter(10, 60 * 60 * 1000), async (req, res) => {
       adminPassword: d.password,
       setup: config.ONBOARDING_REQUIRED,
     });
+    if (d.acceptTerms) {
+      const docs = ['terms', 'privacy', 'dpa'].map((doc) => [org.id, d.adminUsername, doc, LEGAL_VERSIONS[doc], req.ip]);
+      await platform.query('INSERT INTO legal_acceptances (org_id, username, document, version, ip) VALUES ?', [docs]);
+    }
     // Not awaited on purpose: signup must not wait on (or fail because of) the mail server.
     sendVerification({ orgId: org.id, orgName: d.companyName, username: d.adminUsername, fullName: d.adminName, email: d.adminEmail }).catch((e) => console.error('[signup] verification mail:', e.message));
     res.status(201).json({ company: org, message: 'Company created. Check your email to verify your address, then sign in.' });
@@ -56,7 +66,16 @@ const loginSchema = z.object({
 });
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
-router.post('/auth/login', limiter(30), async (req, res) => {
+// Per account as well as per address: 10 failed attempts on one username in 15 minutes pauses that account's sign-in,
+// so a password cannot be guessed from many addresses. Successful sign-ins do not count.
+const accountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, skipSuccessfulRequests: true,
+  skip: () => process.env.NODE_ENV === 'test',
+  keyGenerator: (req) => `acct:${String(req.body?.company || '').trim().toLowerCase()}:${String(req.body?.username || '').trim().toLowerCase()}`,
+  message: { error: 'Too many failed sign-in attempts for this account. Wait 15 minutes or reset your password.' },
+});
+
+router.post('/auth/login', limiter(30), accountLimiter, async (req, res) => {
   const body = loginSchema.safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'Company, username and password are required' });
   const { company, username, password } = body.data;
