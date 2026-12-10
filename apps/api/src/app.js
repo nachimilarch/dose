@@ -38,6 +38,7 @@ import platformRoutes from './routes/platform.js';
 import exportRoutes from './routes/export.js';
 import privacy from './routes/privacy.js';
 import rateLimit from 'express-rate-limit';
+import appDownload from './routes/appDownload.js';
 import billing, { razorpayWebhook } from './routes/billing.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -93,6 +94,7 @@ export function createApp() {
   }));
 
   app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
+  app.use('/api', appDownload); // public Android app download, before the routers that require sign-in
   app.use('/api', authRoutes);
   app.use('/api', account);
   // These two carry their own auth; routers mounted below apply company auth to every /api path, so they must come first.

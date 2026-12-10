@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { AndroidAppButton } from '../components/AndroidApp';
 import {
   IoCalendarOutline, IoImagesOutline, IoLocateOutline, IoDocumentTextOutline, IoTimeOutline, IoShieldCheckmarkOutline,
   IoClipboardOutline, IoTrendingUpOutline, IoWalletOutline, IoPeopleOutline, IoMapOutline, IoColorPaletteOutline,
@@ -128,6 +129,7 @@ export function Landing() {
             <div className="mk-cta">
               <Link to="/signup" className="mk-btn mk-btn-accent mk-btn-lg">Start your 30-day free trial <IoArrowForward /></Link>
               <a href="#how" className="mk-btn mk-btn-ghost mk-btn-lg">See how a call works</a>
+              <AndroidAppButton />
             </div>
             <ul className="mk-ticks">
               <li><IoCheckmarkCircle /> Trial starts after setup</li>

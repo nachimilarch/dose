@@ -7,6 +7,7 @@ import { Modal, errMsg, useToast } from '../components/ui';
 import { ClockInDialog, quickPosition } from '../components/ClockIn';
 import { Dashboard as SetupChecklist } from './Dashboard';
 import { inr } from './fieldKit';
+import { AndroidAppCard } from '../components/AndroidApp';
 
 type Kpis = { totalCalls: number; daysWorked: number; totalDoctors: number; callAverage: number; targetValue: number; achievedValue: number };
 type TeamRow = Kpis & { id: number; name: string; role: string; designation: string | null; present: boolean; workType: string | null; clockInAt: string | null; clockOutAt: string | null; today: { planned: number; reported: number } };
@@ -195,6 +196,7 @@ export function Home() {
       <>
         <SetupChecklist />
         {data && <><h2 className="section-h">Your team today</h2><Team data={data} /></>}
+        <div className="home-grid"><AndroidAppCard /></div>
       </>
     );
   }
@@ -219,7 +221,7 @@ export function Home() {
                 <Stat label="Call average" value={data.kpis.callAverage} icon={IoBarChartOutline} />
               </div>
               <div className="home-grid">
-                <div className="home-col"><AttendanceCard data={data} title="Today's attendance" onChange={load} /><TodayCard data={data} /><ComplianceCard data={data} /></div>
+                <div className="home-col"><AttendanceCard data={data} title="Today's attendance" onChange={load} /><TodayCard data={data} /><ComplianceCard data={data} /><AndroidAppCard /></div>
                 <div className="home-col"><TargetsCard data={data} /></div>
               </div>
             </>
@@ -227,7 +229,7 @@ export function Home() {
             <>
               <div className="home-grid">
                 <div className="home-col"><AttendanceCard data={data} title="My attendance" onChange={load} /></div>
-                <div className="home-col"><TodayCard data={data} /></div>
+                <div className="home-col"><TodayCard data={data} /><AndroidAppCard /></div>
               </div>
               <Team data={data} />
             </>
