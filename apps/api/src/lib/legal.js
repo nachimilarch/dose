@@ -8,5 +8,5 @@ export const LEGAL_VERSIONS = {
 
 // In-app notices a person acknowledges. 'location' is shown before GPS attendance and geofenced calls are used.
 export const NOTICES = {
-  location: '2026-12-10',
+  location: '2026-12-10.2', // .2: tracking is part of employment with notice; people acknowledge, they do not consent
 };

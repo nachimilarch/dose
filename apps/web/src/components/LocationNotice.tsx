@@ -7,7 +7,7 @@ type Notices = { versions: Record<string, string>; pending: { purpose: string; v
 
 /**
  * Location tracking notice, shown once to each person (and again when its text changes). It records the acknowledgement
- * with date, version and device. It does not switch anything off: the company decides the lawful basis for tracking.
+ * with date, version and device. Tracking is part of employment with notice, so there is nothing to refuse here: concerns go to the administrator.
  */
 export function LocationNotice() {
   const toast = useToast();
@@ -21,29 +21,28 @@ export function LocationNotice() {
     }).catch(() => {});
   }, []);
   if (!notice || later) return null;
-  async function record(action: 'granted' | 'withdrawn') {
+  async function record(action: 'granted') {
     setBusy(true);
     try {
       await api('/privacy/consents', { json: { purpose: 'location', version: notice!.version, action } });
-      toast(action === 'granted' ? 'Thank you. Your acknowledgement is recorded.' : 'Recorded. Your administrator can see that you did not agree.');
+      toast('Thank you. Your acknowledgement is recorded.');
       setNotice(null);
     } catch (e) { toast(errMsg(e), true); } finally { setBusy(false); }
   }
   return (
     <Modal title="How DOSE uses your location" onClose={() => setLater(true)}
       footer={<>
-        <button className="btn" disabled={busy} onClick={() => record('withdrawn')}>I do not agree</button>
-        <button className="btn primary" disabled={busy} onClick={() => record('granted')}>I understand and agree</button>
+        <button className="btn primary" disabled={busy} onClick={() => record('granted')}>I have read this notice</button>
       </>}>
       <div className="notice-body">
-        <p>Your company uses DOSE to record field work. To do that, DOSE records your location:</p>
+        <p>Your company tracks location as part of your field job, and uses DOSE to do it. DOSE records your location:</p>
         <ul>
           <li><strong>When you clock in and clock out</strong>, to mark attendance.</li>
           <li><strong>While you are clocked in</strong>, about every 50 metres or 5 minutes, to show your route and work out distance and allowances. Your managers can see this.</li>
           <li><strong>When you report a doctor or chemist call</strong>, to check you were at the clinic.</li>
         </ul>
         <p>DOSE does not record your location when you are clocked out. Your company keeps these records under its own policy, and you can ask your administrator for a copy or a correction.</p>
-        <p>If you do not agree, tell your administrator: attendance and call reports may not work without location. Read more in the <Link to="/privacy" target="_blank">Privacy Policy</Link>.</p>
+        <p>Attendance and call reports need your location, so it is part of using DOSE for work. If you have a question or a concern, speak to your administrator. Read more in the <Link to="/privacy" target="_blank">Privacy Policy</Link>.</p>
       </div>
     </Modal>
   );

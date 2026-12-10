@@ -45,12 +45,12 @@ export function PrivacyTools() {
 
       <section className="panel pad">
         <h2>Location notice</h2>
-        <p className="muted" style={{ margin: '6px 0 12px' }}>Each person sees a short notice about location tracking the first time they open DOSE. {people && <>{pendingCount === 0 ? 'Everyone has agreed.' : `${pendingCount} of ${people.length} have not agreed yet.`}</>}</p>
+        <p className="muted" style={{ margin: '6px 0 12px' }}>Each person sees a short notice about location tracking, which is part of their job, the first time they open DOSE. {people && <>{pendingCount === 0 ? 'Everyone has read it.' : `${pendingCount} of ${people.length} have not read the current notice yet.`}</>}</p>
         {people && people.length > 0 && (
           <div className="table-wrap"><table className="grid"><thead><tr><th>Person</th><th>Location notice</th><th>When</th><th /></tr></thead>
             <tbody>{people.map((p) => {
               const n = p.notices.location;
-              const label = !n ? 'Not yet seen' : n.action === 'withdrawn' ? 'Did not agree' : n.current ? 'Agreed' : 'Agreed to an older version';
+              const label = !n ? 'Not yet seen' : n.action === 'withdrawn' ? 'Raised a concern' : n.current ? 'Read' : 'Read an older version';
               const tone = n?.action === 'granted' && n.current ? 'approved' : n?.action === 'withdrawn' ? 'rejected' : 'pending';
               return (
                 <tr key={p.id}><td><strong>{p.name}</strong> <span className="muted">{p.username}</span></td>
