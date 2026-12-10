@@ -148,6 +148,8 @@ export function createApp() {
     if (err.message === 'Origin not allowed') return res.status(403).json({ error: err.message });
     if (err.name === 'BookError' || err.constructor?.name === 'BookError') return res.status(err.status).json({ error: err.message, ...(err.shortfall && { shortfall: err.shortfall }), ...(err.code && { code: err.code }) });
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
+    // MySQL errors carry the full statement in err.sql, which can hold a password (CREATE USER ... IDENTIFIED BY).
+    if (err.sql) err.sql = '[statement hidden]';
     console.error(err);
     res.status(500).json({ error: 'Something went wrong' });
   });
