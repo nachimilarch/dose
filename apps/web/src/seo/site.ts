@@ -74,7 +74,7 @@ export const FAQ_GROUPS: { title: string; items: QA[] }[] = [
     { q: 'What is DOSE?', a: `${ENTITY.oneLine} It is made by ${ENTITY.maker} in Hyderabad, India. DOSE stands for ${ENTITY.expanded}.` },
     { q: 'Who is DOSE for?', a: 'Pharma companies in India that run a field force of medical representatives (MRs) with area and regional managers: from a small team of a few reps to field forces of a hundred or more. Distributors that also need GST billing can add the Billing module.' },
     { q: 'Is DOSE a pharma SFA (sales force automation) or CRM tool?', a: 'Yes. DOSE covers the daily work of a pharma field force: tour and day plans, doctor and chemist calls with e-detailing, verified call reports, attendance, expenses and leave, RCPA, targets, secondary sales and manager reports. It is built for the Indian pharma call flow rather than adapted from a general CRM.' },
-    { q: 'Do reps need to install an app?', a: 'No. DOSE works in the browser on any Android phone, iPhone or computer. Location features need a secure (https) connection, which DOSE uses.' },
+    { q: 'Do reps need to install an app?', a: 'No. DOSE works in the browser on any Android phone, iPhone or computer. Android users can also download the DOSE app from the website.' },
   ] },
   { title: 'Doctor calls and attendance', items: [
     { q: 'How does DOSE verify that a doctor call really happened?', a: 'The first visit to a doctor pins the clinic location. After that, the call report only opens when the rep is within the company’s reporting radius of that pin (100 m by default), and the distance is checked again on the server. Each report records the time, the distance from the clinic and the products detailed.' },
