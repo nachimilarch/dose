@@ -250,7 +250,7 @@ registerImporter(router, {
     });
     const [[{ n }]] = await db.query("SELECT COUNT(*) AS n FROM users WHERE status = 'active'");
     const [[sub]] = await platform.query('SELECT seats FROM subscriptions WHERE org_id = ?', [req.org.id]);
-    if (sub && n + ok.length > sub.seats) return { refusal: `Your plan allows ${sub.seats} active users and you already have ${n}. This file would add ${ok.length}. Add a team or extra reps in Billing first.` };
+    if (sub && n + ok.length > sub.seats) return { refusal: `Your plan allows ${sub.seats} active users, admins included, and you already have ${n}. This file would add ${ok.length}. Add users to your plan in Billing first.` };
     return { items: ok, errors };
   },
   async commit(conn, items) {

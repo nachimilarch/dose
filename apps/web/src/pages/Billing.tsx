@@ -14,7 +14,7 @@ type Billing = {
   launchOffer: boolean; priceIncludesGst: boolean; gstPercent: number;
   tier: TierCode | null; planAddons: AddonCode[]; cycle: Cycle; periodChargePaise: number | null;
   pendingChange: { tier: TierCode; users: number; addons: AddonCode[]; amountPaise: number } | null;
-  status: 'setup' | 'trialing' | 'active' | 'past_due' | 'canceled' | 'expired'; subscribed: boolean; seats: number; activeUsers: number;
+  status: 'setup' | 'trialing' | 'active' | 'past_due' | 'canceled' | 'expired'; subscribed: boolean; seats: number; activeUsers: number; activeAdmins: number;
   trialEndsAt: number | null; currentPeriodEnd: number | null; graceEndsAt: number | null; cancelAtPeriodEnd: boolean;
   payments: { id: number; invoiceNumber: string; amountPaise: number; description: string | null; paidAt: number; periodStart: number | null; periodEnd: number | null }[];
 };
@@ -69,7 +69,7 @@ export function BillingPage() {
   const sizeError = !Number.isInteger(users) ? 'Enter a whole number of users.'
     : users < t.minUsers ? `${t.name} is billed for at least ${t.minUsers} users.`
     : t.maxUsers && users > t.maxUsers ? `${t.name} is for up to ${t.maxUsers} users. Choose Growth for more.`
-    : users < b.activeUsers ? `You have ${b.activeUsers} active users. Choose at least ${b.activeUsers}, or deactivate some users first.` : null;
+    : users < b.activeUsers ? `You have ${b.activeUsers} active users, admins included. Choose at least ${b.activeUsers}, or deactivate some users first.` : null;
   const enterprise = b.tier === 'enterprise';
   const unchanged = b.subscribed && b.tier === tier && b.seats === users && [...b.planAddons].sort().join() === [...addons].sort().join();
   const gstWord = b.priceIncludesGst ? 'GST included' : `+ ${b.gstPercent}% GST`;
@@ -176,7 +176,7 @@ export function BillingPage() {
           </div>
           <div className="plan-sum">
             <div className="num" style={{ font: '650 26px var(--font-head)' }}>{sizeError ? '–' : inr(periodTotal)}<span className="muted" style={{ font: '400 14px var(--font-body)' }}> per {cycle === 'annual' ? 'year' : 'month'}, {b.priceIncludesGst ? 'GST included' : 'with GST'}</span></div>
-            <div className="muted" style={{ fontSize: 13 }}>{users} users × {inr(periodUser)}{cycle === 'annual' ? ' per year' : ''} ({inr(t.userListPaise)}{extras.map((a) => ` + ${inr(a.userListPaise)} ${a.name}`).join('')}{cycle === 'annual' ? ` × 12, less ${b.annualDiscountPercent}%` : ''}){b.priceIncludesGst ? '' : ' + GST'}. You have {b.activeUsers} active.</div>
+            <div className="muted" style={{ fontSize: 13 }}>{users} users × {inr(periodUser)}{cycle === 'annual' ? ' per year' : ''} ({inr(t.userListPaise)}{extras.map((a) => ` + ${inr(a.userListPaise)} ${a.name}`).join('')}{cycle === 'annual' ? ` × 12, less ${b.annualDiscountPercent}%` : ''}){b.priceIncludesGst ? '' : ' + GST'}. You have {b.activeUsers} active, including {b.activeAdmins} admin{b.activeAdmins === 1 ? '' : 's'}: every active user is a seat.</div>
           </div>
         </div>
         {sizeError && <p className="error-text" style={{ marginTop: 12 }}>{sizeError}</p>}

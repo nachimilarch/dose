@@ -102,6 +102,8 @@ test('new company starts on a 30-day trial with everything; per-user plans are p
   assert.equal(b.subscribed, false);
   assert.equal(b.tier, null);
   assert.equal(b.seats, 10);
+  assert.equal(b.activeUsers, 1, 'the admin alone takes one seat');
+  assert.equal(b.activeAdmins, 1);
   assert.deepEqual(b.payments, []);
   const days = (b.trialEndsAt - Date.now()) / 86400000;
   assert.ok(days > 29.9 && days <= 30.01, `trial of ${days} days`);
@@ -298,6 +300,7 @@ test('the user limit follows the plan seats', async () => {
   const r = await call('/api/users', { token: t, json: { username: 'third', password: 'third-password-1', fullName: 'Third', role: 'L1' } });
   assert.equal(r.status, 402, 'the plan has 6 users');
   assert.match(r.body.error, /Add users to your plan/);
+  assert.match(r.body.error, /admins included/, 'the admin takes a seat too');
 });
 
 test('failed payment: grace period keeps writing allowed, then read-only; paying again is always possible', async () => {

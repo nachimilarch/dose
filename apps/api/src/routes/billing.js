@@ -27,7 +27,7 @@ function sizeProblem({ tier, users }) {
   if (t.maxUsers && users > t.maxUsers) return `${t.name} is for up to ${t.maxUsers} users. Choose Growth for more.`;
   return null;
 }
-const tooFew = (active, users) => `You have ${active} active users and this plan allows ${users}. Add users to the plan, or deactivate some users first.`;
+const tooFew = (active, users) => `You have ${active} active users, admins included, and this plan allows ${users}. Add users to the plan, or deactivate some users first.`;
 const notConfigured = (res) => res.status(503).json({ error: 'Online payments are not switched on for this installation yet.' });
 
 async function loadSub(orgId) {
@@ -41,7 +41,9 @@ async function loadSub(orgId) {
   );
   return s;
 }
+/** Billed users: every active user takes a seat, whatever their role. The company admin is one of them. */
 const activeUsers = async (db) => (await db.query("SELECT COUNT(*) AS n FROM users WHERE status = 'active'"))[0][0].n;
+const activeAdmins = async (db) => (await db.query("SELECT COUNT(*) AS n FROM users WHERE status = 'active' AND role = 'admin'"))[0][0].n;
 const isSubscribed = (s) => s && ['authenticated', 'active'].includes(s.rz_status);
 
 router.get('/billing', ...admin, async (req, res) => {
@@ -53,6 +55,7 @@ router.get('/billing', ...admin, async (req, res) => {
     [req.org.id]
   );
   const users = await activeUsers(req.db);
+  const admins = await activeAdmins(req.db);
   const pending = readPending(s);
   res.json({
     enabled: billingEnabled(),
@@ -71,7 +74,8 @@ router.get('/billing', ...admin, async (req, res) => {
     status: s.status,
     subscribed: isSubscribed(s),
     seats: s.seats,
-    activeUsers: users,
+    activeUsers: users,      // admins included: each one is a billed seat
+    activeAdmins: admins,
     trialEndsAt: s.trial_ms ? Number(s.trial_ms) : null,
     currentPeriodEnd: s.period_ms ? Number(s.period_ms) : null,
     graceEndsAt: s.grace_ms ? Number(s.grace_ms) : null,

@@ -45,10 +45,10 @@ router.post('/users', requireRole('admin'), async (req, res) => {
   if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
   const d = body.data;
 
-  // Seat limit comes from the company's subscription.
+  // Seat limit comes from the company's subscription. Every active user takes a seat, admins included.
   const [[sub]] = await platform.query('SELECT seats FROM subscriptions WHERE org_id = ?', [req.org.id]);
   const [[{ n }]] = await req.db.query("SELECT COUNT(*) AS n FROM users WHERE status = 'active'");
-  if (sub && n >= sub.seats) return res.status(402).json({ error: `Your plan allows ${sub.seats} active users. Add users to your plan in Billing to add more.` });
+  if (sub && n >= sub.seats) return res.status(402).json({ error: `Your plan allows ${sub.seats} active users, admins included. Add users to your plan in Billing to add more.` });
 
   const conn = await req.db.getConnection();
   try {

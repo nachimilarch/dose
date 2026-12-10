@@ -269,7 +269,7 @@ function TeamStep({ progress, onChange }: { progress: Progress; onChange: () => 
       <ListBox empty="Only you so far." count={progress.steps.team.count} noun="team member">
         {rows?.filter((u) => u.role !== 'admin').map((u) => <li key={u.id}><strong>{u.full_name}</strong><span className="muted">{u.username} · {ROLE[u.role]}{u.manager_ids.length ? ` · reports to ${u.manager_ids.map((id) => rows.find((x) => x.id === id)?.full_name).filter(Boolean).join(', ')}` : ''}</span></li>)}
       </ListBox>
-      <p className="muted" style={{ fontSize: 13 }}>Your free trial includes up to {progress.seats} people.</p>
+      <p className="muted" style={{ fontSize: 13 }}>Your free trial includes up to {progress.seats} people, including you.</p>
       {importing && <ImportDialog path="users" noun="team member" onClose={() => setImporting(false)} onDone={() => { load(); onChange(); }}
         intro="Upload a .csv or .xlsx file (up to 100 people) with full_name, username, role (L1, L2 or L3) and manager (their manager's username). Leave password blank to generate one."
         afterCommit={(r: ImportResult) => r.extra?.generatedPasswords?.length ? (
@@ -355,7 +355,7 @@ function StartStep({ progress, onStarted, jump }: { progress: Progress; onStarte
             <div className="num">{rupees(t.userListPaise)}<small className="muted per">per user / month {gst}</small></div><span />
           </div>
         ))}
-        <div className="price-row total"><div><strong>After the trial</strong><span className="muted">{progress.pricing.minBilledUsers > 1 ? `At least ${progress.pricing.minBilledUsers} users are billed. ` : ''}Billing and Payslips add-ons are {progress.pricing.addons.map((a) => rupees(a.userListPaise)).join(' and ')} per user / month each. Nothing to pay for {progress.trialDays} days; choose a plan in Billing whenever you're ready. Annual billing saves {progress.pricing.annualDiscountPercent}%.</span></div><span /><span /></div>
+        <div className="price-row total"><div><strong>After the trial</strong><span className="muted">Every active user is billed, including you. {progress.pricing.minBilledUsers > 1 ? `At least ${progress.pricing.minBilledUsers} users are billed. ` : ''}Billing and Payslips add-ons are {progress.pricing.addons.map((a) => rupees(a.userListPaise)).join(' and ')} per user / month each. Nothing to pay for {progress.trialDays} days; choose a plan in Billing whenever you're ready. Annual billing saves {progress.pricing.annualDiscountPercent}%.</span></div><span /><span /></div>
       </div>
       <div className="setup-nav"><button className="btn" onClick={() => jump('doctors')}><IoArrowBack /> Back</button>
         <button className="btn accent big" disabled={busy || todo.length > 0} onClick={start}><IoRocketOutline /> {busy ? 'Starting…' : `Start my ${progress.trialDays}-day free trial`}</button></div>

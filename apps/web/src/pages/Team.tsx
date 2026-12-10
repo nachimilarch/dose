@@ -125,8 +125,12 @@ export function Team() {
   const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<U | null>(null);
   const [doomed, setDoomed] = useState<Doomed | null>(null);
+  const [seats, setSeats] = useState<number | null>(null);
   const load = useCallback(() => api<U[]>('/users').then(setUsers).catch((e) => toast(errMsg(e), true)), [toast]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (isAdmin) api<{ subscription: { seats: number } | null }>('/summary').then((s) => setSeats(s.subscription?.seats ?? null)).catch(() => {}); }, [isAdmin, users]);
+  const activeCount = users?.filter((u) => u.status === 'active').length ?? 0;
+  const activeAdmins = users?.filter((u) => u.status === 'active' && u.role === 'admin').length ?? 0;
 
   const nameOf = (id: number) => users?.find((u) => u.id === id)?.full_name ?? '–';
   async function setStatus(u: U, status: 'active' | 'inactive') {
@@ -146,7 +150,8 @@ export function Team() {
 
   return (
     <>
-      <div className="page-head"><div><h1>Team</h1><p className="muted">People who can sign in, and who they report to.</p></div>
+      <div className="page-head"><div><h1>Team</h1><p className="muted">People who can sign in, and who they report to.</p>
+        {isAdmin && users && seats !== null && <p className="muted" style={{ fontSize: 13 }}>{activeCount} of {seats} seats used. Every active user takes a seat, including {activeAdmins === 1 ? 'the admin' : `the ${activeAdmins} admins`}.</p>}</div>
         {isAdmin && <div className="actions"><button className="btn" onClick={() => setImporting(true)}>Import from file</button><button className="btn primary" onClick={() => setAdding(true)}>Add team member</button></div>}</div>
       <section className="panel table-wrap">
         <table className="grid"><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Reports to</th><th>Status</th><th /></tr></thead>

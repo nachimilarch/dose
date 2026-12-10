@@ -303,7 +303,7 @@ export function Onboard() {
       else if (seats) await say(<>Perfect. Your free trial covers up to {seats} people, so your whole team fits.</>);
       void askAddons(() => askProducts());
     };
-    await ask(<>Roughly how many people are in your field team, including managers?</>, {
+    await ask(<>Roughly how many people will use DOSE, including managers and you?</>, {
       input: 'text', placeholder: 'e.g. 12',
       chips: [{ label: 'Up to 10', onPick: pick(10) }, { label: '11 to 25', onPick: pick(25) }, { label: '26 to 50', onPick: pick(50) }, { label: 'More than 50', onPick: pick(51) }],
       onText: (t) => { const n = parseInt(t.replace(/[^0-9]/g, ''), 10); if (!n) return void askTeamSize(); void pick(n)(); },
