@@ -32,7 +32,17 @@ export async function requireAuth(req, res, next) {
     if (user.role !== 'admin' && !req.originalUrl.startsWith('/api/auth/me') && (await orgInSetup(tenant.org.id))) {
       return res.status(403).json({ code: 'SETUP_PENDING', error: 'Your company is still being set up. Your admin will let you know when DOSE is ready.' });
     }
-    if (payload.imp) req.impersonator = payload.imp; // set when a platform admin entered this company for support
+    if (payload.imp) {
+      req.impersonator = payload.imp; // set when a platform admin entered this company for support
+      // Every change made in support mode goes to the operator audit log, with who did it and as whom.
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        res.on('finish', () => {
+          platform.query('INSERT INTO platform_audit (admin_id, admin_email, org_id, target_user, action, detail, ip) VALUES (?,?,?,?,?,?,?)',
+            [payload.impId ?? null, payload.imp, tenant.org.id, user.username, 'support.request', `${req.method} ${req.originalUrl.split('?')[0]} → ${res.statusCode}`.slice(0, 500), req.ip])
+            .catch(() => {});
+        });
+      }
+    }
     next();
   } catch (e) {
     next(e);

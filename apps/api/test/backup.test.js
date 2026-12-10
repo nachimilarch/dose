@@ -44,7 +44,11 @@ before(async () => {
   admin = (await call('/api/auth/login', { method: 'POST', json: { company: 'bk-one', username: 'aone', password: PW } })).body.token;
   other = (await call('/api/auth/login', { method: 'POST', json: { company: 'bk-two', username: 'atwo', password: PW } })).body.token;
   await platform.query('INSERT INTO platform_admins (email, password_hash) VALUES (?, ?)', ['ops@example.com', await bcrypt.hash('operator-password-1', 4)]);
-  op = (await call('/api/platform/login', { method: 'POST', json: { email: 'ops@example.com', password: 'operator-password-1' } })).body.token;
+  // First sign-in sets up two-factor, then the code from the new secret signs in.
+  const enrol = (await call('/api/platform/login', { method: 'POST', json: { email: 'ops@example.com', password: 'operator-password-1' } })).body;
+  const { secret } = (await call('/api/platform/2fa/start', { token: enrol.enrollToken, method: 'POST' })).body;
+  const { codeAt, currentStep } = await import('../src/auth/totp.js');
+  op = (await call('/api/platform/2fa/confirm', { token: enrol.enrollToken, method: 'POST', json: { code: codeAt(secret, currentStep()) } })).body.token;
 });
 
 after(async () => {

@@ -13,6 +13,10 @@ import { clearSubscriptionCache } from '../middleware/auth.js';
 import { clearAddonCache, clearPriceCache, listTiers, TIER_CODES, PAID_ADDONS, periodChargePaise, addonPrices, describePlan } from '../billing/pricing.js';
 import { applyPlan } from '../billing/subscription.js';
 import { createBackup, restoreBackup, backupDir } from '../backup/backup.js';
+import { getTenant } from '../db/tenants.js';
+import { encrypt, decrypt } from '../crypto.js';
+import { verify, newSecret, otpauthUri } from '../auth/totp.js';
+import crypto from 'node:crypto';
 
 /** The operator console API (/api/platform/*). Separate login, separate token audience: a company token never works here and vice versa. */
 const router = Router();
@@ -21,34 +25,93 @@ const limiter = (max, windowMs = 15 * 60 * 1000) =>
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 const asyncH = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+const REQUIRE_2FA = () => process.env.PLATFORM_REQUIRE_2FA !== 'false'; // two-factor is on unless explicitly switched off
 const signAdmin = (a) => jwt.sign({ adm: a.id, email: a.email }, config.JWT_SECRET, { expiresIn: '8h', audience: 'platform', algorithm: 'HS256' });
+// A short-lived token that can only set up two-factor (after a correct password, before the first code).
+const signEnroll = (a) => jwt.sign({ adm: a.id, email: a.email }, config.JWT_SECRET, { expiresIn: '10m', audience: 'platform-enroll', algorithm: 'HS256' });
+const bearer = (req) => { const h = req.headers.authorization || ''; return h.startsWith('Bearer ') ? h.slice(7) : null; };
+const loadAdmin = async (id) => (await platform.query('SELECT id, email, password_hash, totp_secret_enc, totp_enabled_at, totp_last_step, disabled_at, password_changed_at FROM platform_admins WHERE id = ?', [id]))[0][0];
 
-function requirePlatformAdmin(req, res, next) {
-  const h = req.headers.authorization || '';
-  const token = h.startsWith('Bearer ') ? h.slice(7) : null;
+/** Every console request re-checks the operator: still there, not disabled, password not changed since, and two-factor on. */
+async function requirePlatformAdmin(req, res, next) {
+  const token = bearer(req);
   if (!token) return res.status(401).json({ error: 'Authentication required' });
+  let p;
+  try { p = jwt.verify(token, config.JWT_SECRET, { audience: 'platform', algorithms: ['HS256'] }); } catch { return res.status(401).json({ error: 'Invalid or expired session' }); }
   try {
-    const p = jwt.verify(token, config.JWT_SECRET, { audience: 'platform', algorithms: ['HS256'] });
-    req.admin = { id: p.adm, email: p.email };
+    const a = await loadAdmin(p.adm);
+    if (!a || a.disabled_at) return res.status(401).json({ error: 'This operator login is not active' });
+    if (a.password_changed_at && p.iat < Number(a.password_changed_at)) return res.status(401).json({ error: 'Your password was changed. Please sign in again.' });
+    if (REQUIRE_2FA() && !a.totp_enabled_at) return res.status(401).json({ error: 'Set up two-factor sign-in first' });
+    req.admin = { id: a.id, email: a.email, twoFactor: !!a.totp_enabled_at };
     next();
-  } catch {
-    res.status(401).json({ error: 'Invalid or expired session' });
-  }
+  } catch (e) { next(e); }
 }
 
-const audit = (req, orgId, action, detail = null) =>
-  platform.query('INSERT INTO platform_audit (admin_id, admin_email, org_id, action, detail, ip) VALUES (?,?,?,?,?,?)', [req.admin?.id ?? null, req.admin?.email ?? null, orgId, action, detail && String(detail).slice(0, 500), req.ip]);
+/** For the two-factor setup calls: either an enrolment token (right after the password) or a full console token. */
+async function requireEnrollOrAdmin(req, res, next) {
+  const token = bearer(req);
+  if (!token) return res.status(401).json({ error: 'Authentication required' });
+  let p;
+  for (const audience of ['platform-enroll', 'platform']) {
+    try { p = jwt.verify(token, config.JWT_SECRET, { audience, algorithms: ['HS256'] }); break; } catch { /* try the next */ }
+  }
+  if (!p) return res.status(401).json({ error: 'Invalid or expired session' });
+  const a = await loadAdmin(p.adm);
+  if (!a || a.disabled_at) return res.status(401).json({ error: 'This operator login is not active' });
+  if (a.password_changed_at && p.iat < Number(a.password_changed_at)) return res.status(401).json({ error: 'Please sign in again.' });
+  req.adminRow = a; req.admin = { id: a.id, email: a.email };
+  next();
+}
+
+const audit = (req, orgId, action, detail = null, targetUser = null) =>
+  platform.query('INSERT INTO platform_audit (admin_id, admin_email, org_id, target_user, action, detail, ip) VALUES (?,?,?,?,?,?,?)', [req.admin?.id ?? null, req.admin?.email ?? null, orgId, targetUser, action, detail && String(detail).slice(0, 500), req.ip]);
 
 router.post('/platform/login', limiter(10), asyncH(async (req, res) => {
-  const b = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1).max(128) }).safeParse(req.body);
+  const b = z.object({ email: z.string().trim().toLowerCase().email(), password: z.string().min(1).max(128), code: z.string().max(12).optional() }).safeParse(req.body);
   if (!b.success) return res.status(400).json({ error: 'Email and password are required' });
-  const [[a]] = await platform.query('SELECT id, email, password_hash FROM platform_admins WHERE email = ?', [b.data.email]);
+  const [[row]] = await platform.query('SELECT id FROM platform_admins WHERE email = ?', [b.data.email]);
+  const a = row && await loadAdmin(row.id);
   const ok = await bcrypt.compare(b.data.password, a?.password_hash || DUMMY_HASH);
-  if (!a || !ok) {
-    await audit({ ip: req.ip, admin: { email: b.data.email } }, null, 'login_failed', b.data.email);
+  if (!a || !ok || a.disabled_at) {
+    await audit({ ip: req.ip, admin: { email: b.data.email } }, null, 'login_failed', a?.disabled_at ? 'disabled login' : 'wrong email or password');
     return res.status(401).json({ error: 'Invalid email or password' });
   }
+  if (a.totp_enabled_at) {
+    if (!b.data.code) return res.status(401).json({ code: 'TOTP_REQUIRED', error: 'Enter the 6-digit code from your authenticator app' });
+    const step = verify(decrypt(a.totp_secret_enc), b.data.code, { lastStep: a.totp_last_step == null ? null : Number(a.totp_last_step) });
+    if (step == null) {
+      await audit({ ip: req.ip, admin: a }, null, 'login_failed', 'wrong two-factor code');
+      return res.status(401).json({ code: 'TOTP_REQUIRED', error: 'That code is not right. Codes change every 30 seconds.' });
+    }
+    await platform.query('UPDATE platform_admins SET totp_last_step = ?, last_login_at = NOW() WHERE id = ?', [step, a.id]);
+  } else if (REQUIRE_2FA()) {
+    await audit({ ip: req.ip, admin: a }, null, 'login_2fa_setup_started');
+    return res.json({ enroll: true, enrollToken: signEnroll(a), admin: { id: a.id, email: a.email } });
+  } else {
+    await platform.query('UPDATE platform_admins SET last_login_at = NOW() WHERE id = ?', [a.id]);
+  }
   await audit({ ...req, admin: a }, null, 'login');
+  res.json({ token: signAdmin(a), admin: { id: a.id, email: a.email } });
+}));
+
+// Two-factor setup: start makes a new secret (not active yet); confirm checks a code from it, switches it on, and signs in.
+router.post('/platform/2fa/start', limiter(10), asyncH(requireEnrollOrAdmin), asyncH(async (req, res) => {
+  if (req.adminRow.totp_enabled_at) return res.status(409).json({ error: 'Two-factor sign-in is already on. Ask another operator or run the reset script to replace it.' });
+  const secret = newSecret();
+  await platform.query('UPDATE platform_admins SET totp_secret_enc = ? WHERE id = ?', [encrypt(secret), req.admin.id]);
+  res.json({ secret, uri: otpauthUri(secret, req.admin.email) });
+}));
+
+router.post('/platform/2fa/confirm', limiter(10), asyncH(requireEnrollOrAdmin), asyncH(async (req, res) => {
+  const a = req.adminRow;
+  if (a.totp_enabled_at) return res.status(409).json({ error: 'Two-factor sign-in is already on' });
+  if (!a.totp_secret_enc) return res.status(400).json({ error: 'Start two-factor setup first' });
+  const step = verify(decrypt(a.totp_secret_enc), req.body?.code);
+  if (step == null) return res.status(400).json({ error: 'That code is not right. Check the time on your phone and try the newest code.' });
+  await platform.query('UPDATE platform_admins SET totp_enabled_at = NOW(), totp_last_step = ?, last_login_at = NOW() WHERE id = ?', [step, a.id]);
+  await audit(req, null, '2fa_enabled');
+  await audit(req, null, 'login');
   res.json({ token: signAdmin(a), admin: { id: a.id, email: a.email } });
 }));
 
@@ -225,21 +288,202 @@ router.post('/platform/orgs/:id/restore', asyncH(async (req, res) => {
   }
 }));
 
+// Enter a company's workspace for support: as a chosen active user, or its first active admin. The token lasts an hour, the company
+// sees a banner, and every change made with it is written to this audit log (see requireAuth).
 router.post('/platform/orgs/:id/impersonate', asyncH(async (req, res) => {
   const o = await orgOr404(req, res); if (!o) return;
   if (o.status !== 'active') return res.status(409).json({ error: 'Activate the company first' });
-  const { getTenant } = await import('../db/tenants.js');
   const t = await getTenant(o.id);
-  const [[u]] = await t.db.query("SELECT id, role FROM users WHERE role = 'admin' AND status = 'active' ORDER BY id LIMIT 1");
-  if (!u) return res.status(409).json({ error: 'The company has no active administrator' });
-  const token = jwt.sign({ sub: u.id, org: o.id, role: u.role, imp: req.admin.email }, config.JWT_SECRET, { expiresIn: '1h', algorithm: 'HS256' });
-  await audit(req, o.id, 'impersonate', o.slug);
+  const userId = req.body?.userId == null ? null : Number(req.body.userId);
+  const [[u]] = userId
+    ? await t.db.query("SELECT id, username, role FROM users WHERE id = ? AND status = 'active'", [userId])
+    : await t.db.query("SELECT id, username, role FROM users WHERE role = 'admin' AND status = 'active' ORDER BY id LIMIT 1");
+  if (!u) return res.status(409).json({ error: userId ? 'That user is not active' : 'The company has no active administrator' });
+  const token = jwt.sign({ sub: u.id, org: o.id, role: u.role, imp: req.admin.email, impId: req.admin.id }, config.JWT_SECRET, { expiresIn: '1h', algorithm: 'HS256' });
+  await audit(req, o.id, 'impersonate', `${o.slug} as ${u.username} (${u.role})`, u.username);
+  await t.db.query('INSERT INTO audit_log (user_id, action, entity, entity_id, meta) VALUES (?,?,?,?,?)', [null, 'support.enter', 'user', String(u.id), JSON.stringify({ operator: req.admin.email })]);
   res.json({ token, company: o.slug });
 }));
 
+// ---- Activity log: every operator action, filterable ----
 router.get('/platform/audit', asyncH(async (req, res) => {
-  const [rows] = await platform.query('SELECT a.id, a.admin_email, a.action, a.detail, a.created_at, o.slug FROM platform_audit a LEFT JOIN organizations o ON o.id = a.org_id ORDER BY a.id DESC LIMIT 200');
+  const q = String(req.query.q || '').trim();
+  const like = `%${q.replace(/[%_]/g, '\\$&')}%`;
+  const orgId = req.query.org ? Number(req.query.org) : null;
+  const [rows] = await platform.query(
+    `SELECT a.id, a.admin_email, a.action, a.detail, a.target_user, a.ip, a.created_at, o.slug, o.id AS org_id FROM platform_audit a LEFT JOIN organizations o ON o.id = a.org_id
+      WHERE (? = '' OR a.action LIKE ? OR a.detail LIKE ? OR a.admin_email LIKE ? OR o.slug LIKE ? OR a.target_user LIKE ?) AND (? IS NULL OR a.org_id = ?)
+      ORDER BY a.id DESC LIMIT 500`, [q, like, like, like, like, like, orgId, orgId]);
   res.json(rows);
 }));
+
+// ---- Dashboard: the whole business on one page ----
+router.get('/platform/dashboard', asyncH(async (req, res) => {
+  const [[users]] = await platform.query("SELECT COUNT(*) AS n FROM user_directory d JOIN organizations o ON o.id = d.org_id WHERE o.status = 'active'");
+  const [subStatus] = await platform.query("SELECT s.status, COUNT(*) AS n FROM subscriptions s JOIN organizations o ON o.id = s.org_id WHERE o.status = 'active' GROUP BY s.status");
+  const [tiers] = await platform.query("SELECT COALESCE(s.tier, 'legacy') AS tier, COUNT(*) AS n FROM subscriptions s JOIN organizations o ON o.id = s.org_id WHERE o.status = 'active' AND s.status = 'active' GROUP BY COALESCE(s.tier, 'legacy')");
+  const [signups] = await platform.query("SELECT DATE_FORMAT(created_at, '%Y-%m') AS month, COUNT(*) AS n FROM organizations WHERE created_at >= DATE_SUB(DATE_FORMAT(NOW(), '%Y-%m-01'), INTERVAL 5 MONTH) GROUP BY month ORDER BY month");
+  const [revenue] = await platform.query("SELECT DATE_FORMAT(paid_at, '%Y-%m') AS month, SUM(amount_paise) AS paise, COUNT(*) AS n FROM payments WHERE paid_at >= DATE_SUB(DATE_FORMAT(NOW(), '%Y-%m-01'), INTERVAL 5 MONTH) GROUP BY month ORDER BY month");
+  const [[rev30]] = await platform.query('SELECT COALESCE(SUM(amount_paise), 0) AS paise, COUNT(*) AS n FROM payments WHERE paid_at > DATE_SUB(NOW(), INTERVAL 30 DAY)');
+  const [recent] = await platform.query(
+    `SELECT o.id, o.slug, o.name, o.status, o.created_at, s.status AS sub_status, (SELECT COUNT(*) FROM user_directory d WHERE d.org_id = o.id) AS users
+       FROM organizations o LEFT JOIN subscriptions s ON s.org_id = o.id ORDER BY o.created_at DESC LIMIT 8`);
+  const [attention] = await platform.query(
+    `SELECT o.id, o.slug, o.name, s.status AS sub_status, s.trial_ends_at, s.grace_ends_at FROM organizations o JOIN subscriptions s ON s.org_id = o.id
+      WHERE o.status = 'active' AND (s.status = 'past_due' OR (s.status = 'trialing' AND s.trial_ends_at < DATE_ADD(NOW(), INTERVAL 7 DAY)) OR s.status = 'expired')
+      ORDER BY COALESCE(s.grace_ends_at, s.trial_ends_at) LIMIT 20`);
+  const [payments] = await platform.query('SELECT p.invoice_number, p.amount_paise, p.paid_at, o.id AS org_id, o.slug, o.name FROM payments p JOIN organizations o ON o.id = p.org_id ORDER BY p.paid_at DESC, p.id DESC LIMIT 8');
+  const [activity] = await platform.query('SELECT a.admin_email, a.action, a.detail, a.created_at, o.slug FROM platform_audit a LEFT JOIN organizations o ON o.id = a.org_id ORDER BY a.id DESC LIMIT 8');
+  const n = (rows) => Object.fromEntries(rows.map((r) => [r.status ?? r.tier, Number(r.n)]));
+  res.json({
+    totalUsers: Number(users.n), subscriptions: n(subStatus), payingByTier: Object.fromEntries(tiers.map((t) => [t.tier, Number(t.n)])),
+    signupsByMonth: signups.map((r) => ({ month: r.month, n: Number(r.n) })), revenueByMonth: revenue.map((r) => ({ month: r.month, paise: Number(r.paise), n: Number(r.n) })),
+    revenue30dPaise: Number(rev30.paise), payments30d: Number(rev30.n), recentCompanies: recent.map((r) => ({ ...r, users: Number(r.users) })), needsAttention: attention, recentPayments: payments, recentActivity: activity,
+  });
+}));
+
+// ---- Payments across all companies ----
+router.get('/platform/payments', asyncH(async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  const like = `%${q.replace(/[%_]/g, '\\$&')}%`;
+  const [rows] = await platform.query(
+    `SELECT p.id, p.invoice_number, p.razorpay_payment_id, p.amount_paise, p.base_paise, p.gst_paise, p.seats, p.period_start, p.period_end, p.paid_at, o.id AS org_id, o.slug, o.name
+       FROM payments p JOIN organizations o ON o.id = p.org_id
+      WHERE (? = '' OR p.invoice_number LIKE ? OR p.razorpay_payment_id LIKE ? OR o.slug LIKE ? OR o.name LIKE ?) ORDER BY p.paid_at DESC, p.id DESC LIMIT 500`, [q, like, like, like, like]);
+  const [overdue] = await platform.query(
+    `SELECT o.id AS org_id, o.slug, o.name, s.status, s.rz_status, s.grace_ends_at, s.current_period_end, s.razorpay_subscription_id FROM subscriptions s JOIN organizations o ON o.id = s.org_id
+      WHERE o.status = 'active' AND s.status IN ('past_due', 'expired', 'canceled') ORDER BY s.status, o.name`);
+  res.json({ payments: rows, overdue });
+}));
+
+// ---- Subscription by hand: status, trial end, paid-until and the user limit ----
+router.put('/platform/orgs/:id/subscription', asyncH(async (req, res) => {
+  const o = await orgOr404(req, res); if (!o) return;
+  const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2027-01-31');
+  const b = z.object({
+    status: z.enum(['setup', 'trialing', 'active', 'past_due', 'canceled', 'expired']).optional(),
+    seats: z.number().int().min(1).max(100000).optional(),
+    trialEndsAt: date.nullable().optional(), currentPeriodEnd: date.nullable().optional(),
+  }).safeParse(req.body);
+  if (!b.success) return res.status(400).json({ error: b.error.issues[0].message });
+  const d = b.data;
+  const [[before]] = await platform.query('SELECT status, seats, trial_ends_at, current_period_end FROM subscriptions WHERE org_id = ?', [o.id]);
+  if (!before) return res.status(404).json({ error: 'This company has no subscription record' });
+  const sets = [], vals = [], changes = [];
+  const set = (col, v, label) => { sets.push(`${col} = ?`); vals.push(v); changes.push(`${label}: ${v ?? 'none'}`); };
+  if (d.status !== undefined && d.status !== before.status) set('status', d.status, 'status');
+  if (d.seats !== undefined && d.seats !== before.seats) set('seats', d.seats, 'user limit');
+  if (d.trialEndsAt !== undefined) set('trial_ends_at', d.trialEndsAt && `${d.trialEndsAt} 23:59:59`, 'trial ends');
+  if (d.currentPeriodEnd !== undefined) set('current_period_end', d.currentPeriodEnd && `${d.currentPeriodEnd} 23:59:59`, 'paid until');
+  if (d.status === 'active') sets.push('grace_ends_at = NULL');
+  if (!changes.length) return res.json({ ok: true, changed: [] });
+  await platform.query(`UPDATE subscriptions SET ${sets.join(', ')} WHERE org_id = ?`, [...vals, o.id]);
+  clearSubscriptionCache();
+  await audit(req, o.id, 'subscription.edit', `${changes.join('; ')} (was ${before.status}, ${before.seats} users) — Razorpay not changed`);
+  res.json({ ok: true, changed: changes });
+}));
+
+// ---- Users: across all companies, and inside one company's own database ----
+router.get('/platform/users', asyncH(async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (q.length < 2) return res.json([]);
+  const like = `%${q.replace(/[%_]/g, '\\$&')}%`;
+  const [rows] = await platform.query(
+    `SELECT d.username, d.email, d.phone, o.id AS org_id, o.slug, o.name AS company, o.status AS company_status FROM user_directory d JOIN organizations o ON o.id = d.org_id
+      WHERE d.username LIKE ? OR d.email LIKE ? OR d.phone LIKE ? ORDER BY o.name, d.username LIMIT 200`, [like, like, like]);
+  res.json(rows);
+}));
+
+async function tenantOr409(o, res) {
+  const t = await getTenant(o.id);
+  if (!t) { res.status(409).json({ error: 'This company is not active, so its users cannot be opened. Reactivate it first.' }); return null; }
+  return t;
+}
+
+router.get('/platform/orgs/:id/users', asyncH(async (req, res) => {
+  const o = await orgOr404(req, res); if (!o) return;
+  const t = await tenantOr409(o, res); if (!t) return;
+  const [rows] = await t.db.query('SELECT id, username, full_name, designation, role, email, phone, status, created_at FROM users ORDER BY FIELD(role, \'admin\', \'L3\', \'L2\', \'L1\'), full_name');
+  await audit(req, o.id, 'users.view', `${rows.length} users`);
+  res.json(rows);
+}));
+
+const userEdit = z.object({
+  fullName: z.string().trim().min(1).max(100).optional(), designation: z.string().trim().max(80).nullable().optional(),
+  role: z.enum(['admin', 'L3', 'L2', 'L1']).optional(), status: z.enum(['active', 'inactive', 'resigned']).optional(),
+  email: z.string().trim().toLowerCase().email().max(190).nullable().or(z.literal('')).optional(), phone: z.string().trim().max(20).nullable().optional(),
+});
+
+router.put('/platform/orgs/:id/users/:uid', asyncH(async (req, res) => {
+  const o = await orgOr404(req, res); if (!o) return;
+  const t = await tenantOr409(o, res); if (!t) return;
+  const id = Number(req.params.uid);
+  const b = userEdit.safeParse(req.body);
+  if (!b.success) return res.status(400).json({ error: b.error.issues[0].message });
+  const d = b.data;
+  const conn = await t.db.getConnection();
+  let u, changes = [];
+  try {
+    await conn.beginTransaction();
+    const [admins] = await conn.query("SELECT id FROM users WHERE role = 'admin' AND status = 'active' FOR UPDATE");
+    [[u]] = await conn.query('SELECT id, username, full_name, designation, role, email, phone, status FROM users WHERE id = ? FOR UPDATE', [id]);
+    if (!u) { await conn.rollback(); return res.status(404).json({ error: 'User not found' }); }
+    const next = {
+      full_name: d.fullName ?? u.full_name, designation: d.designation === undefined ? u.designation : d.designation || null,
+      role: d.role ?? u.role, status: d.status ?? u.status,
+      email: d.email === undefined ? u.email : d.email || null, phone: d.phone === undefined ? u.phone : d.phone || null,
+    };
+    const wasOnlyAdmin = admins.length === 1 && admins[0].id === id;
+    if (wasOnlyAdmin && (next.role !== 'admin' || next.status !== 'active')) { await conn.rollback(); return res.status(400).json({ error: 'A company needs at least one active admin' }); }
+    changes = Object.keys(next).filter((k) => (next[k] ?? null) !== (u[k] ?? null)).map((k) => `${k}: ${u[k] ?? '–'} → ${next[k] ?? '–'}`);
+    await conn.query('UPDATE users SET full_name = ?, designation = ?, role = ?, status = ?, email = ?, phone = ? WHERE id = ?',
+      [next.full_name, next.designation, next.role, next.status, next.email, next.phone, id]);
+    if (changes.length) await conn.query('INSERT INTO audit_log (user_id, action, entity, entity_id, meta) VALUES (?,?,?,?,?)', [null, 'support.user_edit', 'user', String(id), JSON.stringify({ operator: req.admin.email, changes })]);
+    await conn.commit();
+    if (next.email !== u.email || next.phone !== u.phone) {
+      await platform.query(
+        `INSERT INTO user_directory (org_id, username, email, phone) VALUES (?,?,?,?)
+         ON DUPLICATE KEY UPDATE email_verified_at = IF(email <=> VALUES(email), email_verified_at, NULL), email = VALUES(email), phone = VALUES(phone)`,
+        [o.id, u.username, next.email, next.phone]);
+    }
+  } catch (e) {
+    await conn.rollback().catch(() => {});
+    if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Those details are already in use' });
+    throw e;
+  } finally { conn.release(); }
+  if (changes.length) await audit(req, o.id, 'user.edit', changes.join('; '), u.username);
+  res.json({ ok: true, changed: changes });
+}));
+
+// A one-time password, shown once to the operator to pass on. It signs the person out everywhere. It is never stored or logged in clear.
+router.post('/platform/orgs/:id/users/:uid/reset-password', limiter(30), asyncH(async (req, res) => {
+  const o = await orgOr404(req, res); if (!o) return;
+  const t = await tenantOr409(o, res); if (!t) return;
+  const [[u]] = await t.db.query('SELECT id, username, status FROM users WHERE id = ?', [Number(req.params.uid)]);
+  if (!u) return res.status(404).json({ error: 'User not found' });
+  const temp = crypto.randomBytes(12).toString('base64url').replace(/[-_]/g, 'x').slice(0, 14);
+  await t.db.query('UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?', [await bcrypt.hash(temp, 11), Math.floor(Date.now() / 1000), u.id]);
+  await t.db.query('INSERT INTO audit_log (user_id, action, entity, entity_id, meta) VALUES (?,?,?,?,?)', [null, 'support.password_reset', 'user', String(u.id), JSON.stringify({ operator: req.admin.email })]);
+  await audit(req, o.id, 'user.password_reset', 'temporary password issued', u.username);
+  res.json({ ok: true, username: u.username, temporaryPassword: temp, inactive: u.status !== 'active' });
+}));
+
+// ---- Operators: who can use this console ----
+router.get('/platform/admins', asyncH(async (req, res) => {
+  const [rows] = await platform.query('SELECT id, email, (totp_enabled_at IS NOT NULL) AS two_factor, disabled_at, last_login_at, created_at FROM platform_admins ORDER BY email');
+  res.json(rows.map((r) => ({ ...r, two_factor: !!r.two_factor, me: r.id === req.admin.id })));
+}));
+
+const setOperator = (disable) => asyncH(async (req, res) => {
+  const id = Number(req.params.aid);
+  if (id === req.admin.id) return res.status(400).json({ error: 'You cannot disable your own login' });
+  const [r] = await platform.query(`UPDATE platform_admins SET disabled_at = ${disable ? 'NOW()' : 'NULL'} WHERE id = ?`, [id]);
+  if (!r.affectedRows) return res.status(404).json({ error: 'Operator not found' });
+  const [[a]] = await platform.query('SELECT email FROM platform_admins WHERE id = ?', [id]);
+  await audit(req, null, disable ? 'operator.disable' : 'operator.enable', a.email);
+  res.json({ ok: true });
+});
+router.post('/platform/admins/:aid/disable', setOperator(true));
+router.post('/platform/admins/:aid/enable', setOperator(false));
 
 export default router;

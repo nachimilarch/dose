@@ -140,13 +140,21 @@ Go-live checklist:
 Set `SMTP_HOST` (+ `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`), `MAIL_FROM` and `APP_URL` (the public address used in links). Without `SMTP_HOST`, emails are not sent: the link is printed in the server log.
 
 ## Backups and the operator console
-- `npm run create-platform-admin <email>` (in `apps/api`) creates your operator login; sign in at `/platform`.
+- `npm run create-platform-admin -- <email>` (in `apps/api`) creates the superadmin (operator) login or sets a new password; it asks
+  for the password at a hidden prompt (or reads `PLATFORM_ADMIN_PASSWORD`; press Enter to generate one). Sign in at `/platform`.
+  The first sign-in sets up an authenticator app (TOTP two-factor, required). Lost phone: run the command again with `--reset-2fa`.
+  `PLATFORM_REQUIRE_2FA=false` switches the two-factor requirement off (not recommended).
 - Daily backup of every active company (encrypted with a key derived from `MASTER_KEY`, 14 days kept, newest 3 always kept):
   `0 2 * * *  cd /path/to/apps/api && node scripts/backup-tenants.js` (settings: `BACKUP_DIR`, `BACKUP_KEEP_DAYS`).
   **Copy `BACKUP_DIR` off the server too, and keep `MASTER_KEY` somewhere safe: without it backups cannot be read.**
 - Restore from the console (takes a safety copy first, rolls back if it fails) or `node scripts/restore-tenant.js <company-code> <file> --yes`.
 - Company admins can download all their own data from Company settings (`GET /api/export`, no password hashes).
-- Console actions: companies and health, extend trial, suspend/reactivate, close (final backup kept 90 days), back up/restore/download, enter as admin (shows a support banner), activity log.
+- Console actions: dashboard (companies, users, MRR, revenue by month, trials ending, overdue payments, backups), companies and health,
+  plan and add-ons, subscription status / user limit / trial and paid-until dates by hand, extend trial, suspend/reactivate,
+  close (final backup kept 90 days), back up/restore/download, users in any company (edit, deactivate, one-time password reset),
+  find a user across all companies, payments across all companies, enter a company as any active user (1 hour, support banner),
+  operators (disable/enable), and an activity log of every superadmin action, including every change made while entered into a company.
+  Razorpay refunds and payment retries are not done from the console: use the Razorpay dashboard.
 
 ## What is not built
 See `docs/SCOPE_GAP.md` (compared with the original plan) and `docs/ROADMAP.md`.

@@ -33,21 +33,54 @@ const inr = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN');
 const mb = (b: number | null) => (b == null ? '–' : b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 
 function Login({ onIn }: { onIn: () => void }) {
-  const [f, setF] = useState({ email: '', password: '' });
+  const [f, setF] = useState({ email: '', password: '', code: '' });
+  const [step, setStep] = useState<'password' | 'code' | 'enroll'>('password');
+  const [enroll, setEnroll] = useState<{ token: string; secret: string; uri: string } | null>(null);
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
   async function submit(e: FormEvent) {
     e.preventDefault(); setBusy(true); setError('');
-    try { const r = await papi<{ token: string }>('/login', { json: f }); store.set(r.token); onIn(); }
-    catch (err) { setError(errMsg(err)); } finally { setBusy(false); }
+    try {
+      if (step === 'enroll' && enroll) {
+        const r = await fetch('/api/platform/2fa/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${enroll.token}` }, body: JSON.stringify({ code: f.code }) });
+        const d = await r.json(); if (!r.ok) throw new Error(d.error);
+        store.set(d.token); onIn(); return;
+      }
+      const res = await fetch('/api/platform/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: f.email, password: f.password, ...(step === 'code' ? { code: f.code } : {}) }) });
+      const d = await res.json();
+      if (res.status === 401 && d.code === 'TOTP_REQUIRED') { if (step === 'code') throw new Error(d.error); setStep('code'); return; }
+      if (!res.ok) throw new Error(d.error || 'Sign-in failed');
+      if (d.enroll) {
+        const s = await fetch('/api/platform/2fa/start', { method: 'POST', headers: { Authorization: `Bearer ${d.enrollToken}` } });
+        const sd = await s.json(); if (!s.ok) throw new Error(sd.error);
+        setEnroll({ token: d.enrollToken, secret: sd.secret, uri: sd.uri }); setStep('enroll'); return;
+      }
+      store.set(d.token); onIn();
+    } catch (err) { setError(errMsg(err)); } finally { setBusy(false); }
   }
+  const codeInput = <Field label="6-digit code"><input className="input num" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.replace(/\D/g, '') })} required /></Field>;
   return (
     <div className="auth-form op-login" style={{ minHeight: '100vh' }}><form onSubmit={submit}>
       <DoseLogo tone="onLight" className="form-logo" />
-      <h2>Operator console</h2><p className="muted">For the people who run DOSE. Company staff sign in <Link to="/login">here</Link>.</p>
-      <Field label="Email"><input className="input" type="email" autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></Field>
-      <Field label="Password"><input className="input" type="password" autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required /></Field>
+      <h2>Superadmin console</h2>
+      {step === 'password' && <>
+        <p className="muted">For the people who run DOSE. Company staff sign in <Link to="/login">here</Link>.</p>
+        <Field label="Email"><input className="input" type="email" autoComplete="username" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} required /></Field>
+        <Field label="Password"><input className="input" type="password" autoComplete="current-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} required /></Field>
+      </>}
+      {step === 'code' && <><p className="muted">Open your authenticator app and enter the code for DOSE Operator ({f.email}).</p>{codeInput}</>}
+      {step === 'enroll' && enroll && <>
+        <p><strong>Set up two-factor sign-in.</strong> This is required for the superadmin console.</p>
+        <ol className="muted" style={{ paddingLeft: 18, fontSize: 14 }}>
+          <li>Open Google Authenticator, Microsoft Authenticator, 1Password or Authy.</li>
+          <li>Add an account by entering a setup key (on this phone you can also <a href={enroll.uri}>tap here</a>).</li>
+          <li>Enter the 6-digit code it shows.</li>
+        </ol>
+        <Field label="Setup key (time based)"><input className="input num" readOnly value={enroll.secret.replace(/(.{4})/g, '$1 ').trim()} onFocus={(e) => e.target.select()} /></Field>
+        {codeInput}
+      </>}
       {error && <p className="error-text" role="alert">{error}</p>}
-      <button className="btn primary" style={{ width: '100%' }} disabled={busy}>Sign in</button>
+      <button className="btn primary" style={{ width: '100%' }} disabled={busy}>{step === 'enroll' ? 'Turn on and sign in' : step === 'code' ? 'Verify' : 'Sign in'}</button>
+      {step !== 'password' && <button type="button" className="btn quiet" style={{ width: '100%', marginTop: 8 }} onClick={() => { setStep('password'); setEnroll(null); setF({ ...f, code: '' }); setError(''); }}>Start again</button>}
     </form></div>
   );
 }
@@ -55,11 +88,15 @@ function Login({ onIn }: { onIn: () => void }) {
 function Layout({ onOut }: { onOut: () => void }) {
   return (
     <div className="shell"><aside className="rail">
-      <div className="brand op-brand"><DoseLogo /><small>Operator</small></div>
+      <div className="brand op-brand"><DoseLogo /><small>Superadmin</small></div>
       <nav aria-label="Operator">
-        <NavLink end to="/platform">Companies</NavLink>
+        <NavLink end to="/platform">Dashboard</NavLink>
+        <NavLink to="/platform/companies">Companies</NavLink>
+        <NavLink to="/platform/users">Users</NavLink>
+        <NavLink to="/platform/payments">Payments</NavLink>
         <NavLink to="/platform/pricing">Pricing</NavLink>
         <NavLink to="/platform/audit">Activity log</NavLink>
+        <NavLink to="/platform/operators">Operators</NavLink>
       </nav>
       <div className="who"><button className="btn quiet" onClick={onOut}>Sign out</button></div>
     </aside><main className="main"><Outlet /></main></div>
@@ -135,7 +172,7 @@ function CompanyPage() {
   const toast = useToast();
   const [d, setD] = useState<Detail | null>(null);
   const [busy, setBusy] = useState('');
-  const [ask, setAsk] = useState<null | { kind: 'restore'; backupId: number } | { kind: 'close' }>(null);
+  const [ask, setAsk] = useState<null | { kind: 'restore'; backupId: number } | { kind: 'close' } | { kind: 'sub' }>(null);
   const load = useCallback(() => { papi<Detail>(`/orgs/${id}`).then(setD).catch((e) => toast(errMsg(e), true)); }, [id, toast]);
   useEffect(() => { load(); }, [load]);
   if (!d) return null;
@@ -159,7 +196,7 @@ function CompanyPage() {
   const active = org.status === 'active';
   return (
     <>
-      <p><Link to="/platform">← All companies</Link></p>
+      <p><Link to="/platform/companies">← All companies</Link></p>
       <div className="page-head"><div><h1>{org.name}</h1><p className="muted">Code <strong>{org.slug}</strong> · joined {day(org.created_at)} · <span className={`tag${active ? '' : ' off'}`}>{org.status}</span></p></div>
         <div className="actions">
           {active && <button className="btn" onClick={enter}>Enter as admin</button>}
@@ -188,6 +225,7 @@ function CompanyPage() {
           ))}
         </div>
         <div className="actions">
+          <button className="btn" disabled={!!busy || !d.subscription} onClick={() => setAsk({ kind: 'sub' })}>Edit subscription…</button>
           {[7, 14, 30].map((n) => <button key={n} className="btn" disabled={!!busy} onClick={() => run('trial', () => papi(`/orgs/${org.id}/extend-trial`, { json: { days: n } }), `Trial extended by ${n} days`)}>Extend trial {n} days</button>)}
           {active && <button className="btn" disabled={!!busy} onClick={() => run('suspend', () => papi(`/orgs/${org.id}/suspend`, { json: {} }), 'Company suspended')}>Suspend</button>}
           {org.status === 'suspended' && <button className="btn primary" disabled={!!busy} onClick={() => run('activate', () => papi(`/orgs/${org.id}/activate`, { json: {} }), 'Company reactivated')}>Reactivate</button>}
@@ -204,10 +242,7 @@ function CompanyPage() {
             {!d.backups.length && <tr><td colSpan={5} className="muted">No backups yet.</td></tr>}</tbody></table></div>
       </section>
 
-      <section className="panel"><div className="pad"><h2>People ({d.users.length})</h2></div>
-        <div className="table-wrap"><table className="grid"><thead><tr><th>Username</th><th>Email</th><th>Verified</th></tr></thead>
-          <tbody>{d.users.map((u) => <tr key={u.username}><td>{u.username}</td><td>{u.email ?? '–'}</td><td>{u.email ? (u.email_verified_at ? 'Yes' : 'No') : '–'}</td></tr>)}</tbody></table></div>
-      </section>
+      <CompanyUsers orgId={org.id} active={active} />
 
       {d.payments.length > 0 && <section className="panel"><div className="pad"><h2>Payments</h2></div>
         <div className="table-wrap"><table className="grid"><thead><tr><th>Invoice</th><th>Paid</th><th className="r">Seats</th><th className="r">Amount</th></tr></thead>
@@ -220,9 +255,253 @@ function CompanyPage() {
       {ask?.kind === 'restore' && <Confirm title="Restore from backup" word={org.slug} label="Restore this backup" danger onClose={() => setAsk(null)}
         text="This replaces ALL of the company's current data (records, files and logins) with the backup. A safety copy of the current data is taken first, and put back automatically if the restore fails."
         onGo={async () => { await papi(`/orgs/${org.id}/restore`, { json: { backupId: ask.backupId, confirm: org.slug } }); setAsk(null); toast('Restored'); load(); }} />}
+      {ask?.kind === 'sub' && d.subscription && <SubscriptionEdit orgId={org.id} sub={d.subscription} onClose={() => setAsk(null)} onSaved={() => { setAsk(null); toast('Subscription saved'); load(); }} />}
       {ask?.kind === 'close' && <Confirm title="Close company" word={org.slug} label="Close company" danger onClose={() => setAsk(null)}
         text="Everyone in the company is signed out and can no longer sign in. A final backup is kept for 90 days and payment records are kept. Use Suspend instead if this might be temporary."
         onGo={async () => { await papi(`/orgs/${org.id}/close`, { json: { confirm: org.slug } }); setAsk(null); toast('Company closed'); load(); }} />}
+    </>
+  );
+}
+
+const dateIn = (s: string | null) => (s ? s.slice(0, 10) : '');
+type Sub = NonNullable<Detail['subscription']>;
+function SubscriptionEdit({ orgId, sub, onClose, onSaved }: { orgId: number; sub: Sub; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ status: sub.status, seats: String(sub.seats), trialEndsAt: dateIn(sub.trial_ends_at), currentPeriodEnd: dateIn(sub.current_period_end) });
+  const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  async function save() {
+    setBusy(true); setError('');
+    try {
+      await papi(`/orgs/${orgId}/subscription`, { method: 'PUT', json: { status: f.status, seats: Number(f.seats), trialEndsAt: f.trialEndsAt || null, currentPeriodEnd: f.currentPeriodEnd || null } });
+      onSaved();
+    } catch (e) { setError(errMsg(e)); setBusy(false); }
+  }
+  return (
+    <Modal title="Edit subscription" onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
+      <p className="muted" style={{ fontSize: 13.5 }}>Changes access in DOSE only. It does not create, change or cancel anything in Razorpay. Every change is logged.</p>
+      <Field label="Status"><select className="input" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>
+        {['setup', 'trialing', 'active', 'past_due', 'canceled', 'expired'].map((s) => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}</select></Field>
+      <Field label="User limit (active users allowed)"><input className="input num" type="number" min={1} value={f.seats} onChange={(e) => setF({ ...f, seats: e.target.value })} /></Field>
+      <Field label="Trial ends"><input className="input" type="date" value={f.trialEndsAt} onChange={(e) => setF({ ...f, trialEndsAt: e.target.value })} /></Field>
+      <Field label="Paid until"><input className="input" type="date" value={f.currentPeriodEnd} onChange={(e) => setF({ ...f, currentPeriodEnd: e.target.value })} /></Field>
+      {error && <p className="error-text" role="alert">{error}</p>}
+    </Modal>
+  );
+}
+
+type TUser = { id: number; username: string; full_name: string; designation: string | null; role: 'admin' | 'L3' | 'L2' | 'L1'; email: string | null; phone: string | null; status: string; created_at: string };
+const ROLE: Record<string, string> = { admin: 'Admin', L3: 'L3 (senior manager)', L2: 'L2 (manager)', L1: 'L1 (field)' };
+
+function CompanyUsers({ orgId, active }: { orgId: number; active: boolean }) {
+  const toast = useToast();
+  const [rows, setRows] = useState<TUser[] | null>(null);
+  const [err, setErr] = useState('');
+  const [edit, setEdit] = useState<TUser | null>(null);
+  const [temp, setTemp] = useState<{ username: string; password: string } | null>(null);
+  const [q, setQ] = useState('');
+  const load = useCallback(() => { papi<TUser[]>(`/orgs/${orgId}/users`).then(setRows).catch((e) => setErr(errMsg(e))); }, [orgId]);
+  useEffect(() => { load(); }, [load]);
+  async function reset(u: TUser) {
+    if (!confirm(`Reset the password for ${u.full_name} (${u.username})? They are signed out everywhere and you get a one-time password to give them.`)) return;
+    try { const r = await papi<{ temporaryPassword: string }>(`/orgs/${orgId}/users/${u.id}/reset-password`, { method: 'POST', json: {} }); setTemp({ username: u.username, password: r.temporaryPassword }); }
+    catch (e) { toast(errMsg(e), true); }
+  }
+  async function enterAs(u: TUser) {
+    try { const r = await papi<{ token: string }>(`/orgs/${orgId}/impersonate`, { method: 'POST', json: { userId: u.id } }); tokenStore.set(r.token); window.location.assign('/'); }
+    catch (e) { toast(errMsg(e), true); }
+  }
+  async function setStatus(u: TUser, status: string) {
+    try { await papi(`/orgs/${orgId}/users/${u.id}`, { method: 'PUT', json: { status } }); toast(status === 'active' ? 'User reactivated' : 'User deactivated'); load(); }
+    catch (e) { toast(errMsg(e), true); }
+  }
+  const shown = (rows ?? []).filter((u) => !q || `${u.full_name} ${u.username} ${u.email ?? ''} ${u.phone ?? ''}`.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <section className="panel"><div className="pad"><h2>Users ({rows?.length ?? '…'})</h2>
+      {err && <p className="muted">{err}</p>}</div>
+      {rows && <div className="toolbar"><input className="input" type="search" placeholder="Filter by name, username, email or phone" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter users" /></div>}
+      {rows && <div className="table-wrap"><table className="grid"><thead><tr><th>Name</th><th>Role</th><th>Contact</th><th>Status</th><th /></tr></thead>
+        <tbody>{shown.map((u) => (
+          <tr key={u.id}><td><strong>{u.full_name}</strong><div className="muted" style={{ fontSize: 13 }}>{u.username}{u.designation ? ` · ${u.designation}` : ''}</div></td>
+            <td>{ROLE[u.role] ?? u.role}</td><td className="muted" style={{ fontSize: 13 }}>{u.email ?? '–'}{u.phone && <div>{u.phone}</div>}</td>
+            <td><span className={`tag${u.status === 'active' ? '' : ' off'}`}>{u.status}</span></td>
+            <td className="r" style={{ whiteSpace: 'nowrap' }}>
+              <button className="btn quiet" onClick={() => setEdit(u)}>Edit</button>
+              <button className="btn quiet" onClick={() => reset(u)}>Reset password</button>
+              {u.status === 'active' ? <button className="btn quiet" onClick={() => setStatus(u, 'inactive')}>Deactivate</button> : <button className="btn quiet" onClick={() => setStatus(u, 'active')}>Reactivate</button>}
+              {active && u.status === 'active' && <button className="btn quiet" onClick={() => enterAs(u)}>Enter as</button>}
+            </td></tr>))}</tbody></table></div>}
+      {edit && <UserEdit orgId={orgId} u={edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); toast('User saved'); load(); }} />}
+      {temp && <Modal title="One-time password" onClose={() => setTemp(null)} footer={<button className="btn primary" onClick={() => setTemp(null)}>Done</button>}>
+        <p>Give this to <strong>{temp.username}</strong> privately. It is shown only now and is not stored anywhere. Ask them to change it from their Account page after signing in.</p>
+        <Field label="Temporary password"><input className="input num" readOnly value={temp.password} onFocus={(e) => e.target.select()} /></Field>
+      </Modal>}
+    </section>
+  );
+}
+
+function UserEdit({ orgId, u, onClose, onSaved }: { orgId: number; u: TUser; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ fullName: u.full_name, designation: u.designation ?? '', role: u.role, email: u.email ?? '', phone: u.phone ?? '', status: u.status });
+  const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  async function save() {
+    setBusy(true); setError('');
+    try { await papi(`/orgs/${orgId}/users/${u.id}`, { method: 'PUT', json: { ...f, designation: f.designation || null, email: f.email || null, phone: f.phone || null } }); onSaved(); }
+    catch (e) { setError(errMsg(e)); setBusy(false); }
+  }
+  return (
+    <Modal title={`Edit ${u.username}`} onClose={onClose} footer={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button></>}>
+      <Field label="Full name"><input className="input" value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} /></Field>
+      <Field label="Designation"><input className="input" value={f.designation} onChange={(e) => setF({ ...f, designation: e.target.value })} /></Field>
+      <Field label="Role"><select className="input" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value as TUser['role'] })}>{Object.entries(ROLE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
+      <Field label="Email"><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+      <Field label="Phone"><input className="input" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
+      <Field label="Status"><select className="input" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}>{['active', 'inactive', 'resigned'].map((s) => <option key={s}>{s}</option>)}</select></Field>
+      <p className="muted" style={{ fontSize: 13 }}>Managers and territories are edited inside the company (Enter as an admin, then Team).</p>
+      {error && <p className="error-text" role="alert">{error}</p>}
+    </Modal>
+  );
+}
+
+type Dash = {
+  totalUsers: number; subscriptions: Record<string, number>; payingByTier: Record<string, number>;
+  signupsByMonth: { month: string; n: number }[]; revenueByMonth: { month: string; paise: number; n: number }[];
+  revenue30dPaise: number; payments30d: number;
+  recentCompanies: { id: number; slug: string; name: string; status: string; created_at: string; sub_status: string | null; users: number }[];
+  needsAttention: { id: number; slug: string; name: string; sub_status: string; trial_ends_at: string | null; grace_ends_at: string | null }[];
+  recentPayments: { invoice_number: string; amount_paise: number; paid_at: string; org_id: number; slug: string; name: string }[];
+  recentActivity: { admin_email: string | null; action: string; detail: string | null; created_at: string; slug: string | null }[];
+};
+const monthName = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+/** The last six months, oldest first, with zero for months that had nothing. */
+function sixMonths<T extends { month: string }>(rows: T[], pick: (r: T | undefined) => number) {
+  const out: { month: string; v: number }[] = [];
+  const d = new Date(); d.setDate(1);
+  for (let i = 5; i >= 0; i--) {
+    const x = new Date(d.getFullYear(), d.getMonth() - i, 1);
+    const m = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`;
+    out.push({ month: m, v: pick(rows.find((r) => r.month === m)) });
+  }
+  return out;
+}
+function Bars({ title, data, fmt }: { title: string; data: { month: string; v: number }[]; fmt: (v: number) => string }) {
+  const max = Math.max(1, ...data.map((d) => d.v));
+  return (
+    <div className="pad"><h2 style={{ fontSize: 16 }}>{title}</h2>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${data.length}, 1fr)`, gap: 10, alignItems: 'end', height: 150, marginTop: 8 }}>
+        {data.map((d) => <div key={d.month} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%', gap: 4 }}>
+          <span className="num" style={{ fontSize: 12 }}>{d.v ? fmt(d.v) : ''}</span>
+          <div title={`${monthName(d.month)}: ${fmt(d.v)}`} style={{ width: '70%', height: `${Math.max(d.v ? 4 : 1, (d.v / max) * 100)}%`, background: 'var(--brand)', borderRadius: '4px 4px 0 0', opacity: d.v ? 1 : 0.2 }} />
+          <span className="muted" style={{ fontSize: 12 }}>{monthName(d.month)}</span></div>)}
+      </div></div>
+  );
+}
+
+function Dashboard() {
+  const toast = useToast();
+  const [o, setO] = useState<Overview | null>(null);
+  const [d, setD] = useState<Dash | null>(null);
+  useEffect(() => {
+    papi<Overview>('/overview').then(setO).catch((e) => toast(errMsg(e), true));
+    papi<Dash>('/dashboard').then(setD).catch((e) => toast(errMsg(e), true));
+  }, [toast]);
+  if (!o || !d) return null;
+  const sub = d.subscriptions;
+  return (
+    <>
+      <div className="page-head"><div><h1>Dashboard</h1><p className="muted">All of DOSE at a glance: companies, people, money and anything that needs you.</p></div>
+        <div className="actions"><Link className="btn" to="/platform/companies">All companies</Link><Link className="btn" to="/platform/payments">Payments</Link></div></div>
+      <div className="stats">
+        <Stat label="Active companies" value={o.companies.active ?? 0} />
+        <Stat label="Users in active companies" value={d.totalUsers} />
+        <Stat label="Monthly recurring" value={inr(o.monthlyRecurringPaise)} />
+        <Stat label="Collected, last 30 days" value={`${inr(d.revenue30dPaise)} · ${d.payments30d} payments`} />
+        <Stat label="Paying" value={`${o.paying}${Object.keys(d.payingByTier).length ? ` (${Object.entries(d.payingByTier).map(([k, v]) => `${v} ${k}`).join(', ')})` : ''}`} />
+        <Stat label="On trial" value={o.trialing} />
+        <Stat label="In setup" value={sub.setup ?? 0} />
+        <Stat label="Suspended / closed" value={`${o.companies.suspended ?? 0} / ${o.companies.deleted ?? 0}`} />
+        <Stat label="Payment overdue" value={o.pastDue} warn={o.pastDue > 0} />
+        <Stat label="Expired or cancelled" value={(sub.expired ?? 0) + (sub.canceled ?? 0)} warn={(sub.expired ?? 0) > 0} />
+        <Stat label="No backup in 2 days" value={o.companiesWithoutRecentBackup} warn={o.companiesWithoutRecentBackup > 0} />
+        <Stat label="Backup failures (24h)" value={o.backupFailures24h} warn={o.backupFailures24h > 0} />
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+        <section className="panel"><Bars title="Revenue collected by month" data={sixMonths(d.revenueByMonth, (r) => r?.paise ?? 0)} fmt={(v) => inr(Math.round(v / 100) * 100)} /></section>
+        <section className="panel"><Bars title="New companies by month" data={sixMonths(d.signupsByMonth, (r) => r?.n ?? 0)} fmt={(v) => String(v)} /></section>
+      </div>
+      <section className="panel"><div className="pad"><h2>Needs attention</h2></div>
+        <div className="table-wrap"><table className="grid"><thead><tr><th>Company</th><th>Status</th><th>Date</th></tr></thead>
+          <tbody>{d.needsAttention.map((a) => <tr key={a.id}><td><Link to={`/platform/orgs/${a.id}`}><strong>{a.name}</strong></Link> <span className="muted">{a.slug}</span></td>
+            <td><span className={`tag${a.sub_status === 'trialing' ? '' : ' off'}`}>{a.sub_status === 'trialing' ? 'trial ending' : a.sub_status.replace('_', ' ')}</span></td>
+            <td>{a.sub_status === 'past_due' ? `grace ends ${day(a.grace_ends_at)}` : day(a.trial_ends_at)}</td></tr>)}
+            {!d.needsAttention.length && <tr><td colSpan={3} className="muted">Nothing needs you right now.</td></tr>}</tbody></table></div></section>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+        <section className="panel"><div className="pad"><h2>Newest companies</h2></div>
+          <div className="table-wrap"><table className="grid"><tbody>{d.recentCompanies.map((c) => <tr key={c.id}><td><Link to={`/platform/orgs/${c.id}`}><strong>{c.name}</strong></Link><div className="muted" style={{ fontSize: 12.5 }}>{c.slug} · {c.users} users</div></td><td>{c.sub_status ?? c.status}</td><td>{day(c.created_at)}</td></tr>)}</tbody></table></div></section>
+        <section className="panel"><div className="pad"><h2>Latest payments</h2></div>
+          <div className="table-wrap"><table className="grid"><tbody>{d.recentPayments.map((p) => <tr key={p.invoice_number}><td><Link to={`/platform/orgs/${p.org_id}`}>{p.name}</Link><div className="muted" style={{ fontSize: 12.5 }}>{p.invoice_number}</div></td><td>{day(p.paid_at)}</td><td className="num r">{inr(p.amount_paise)}</td></tr>)}
+            {!d.recentPayments.length && <tr><td className="muted">No payments yet.</td></tr>}</tbody></table></div></section>
+      </div>
+      <section className="panel"><div className="pad"><h2>Recent superadmin activity</h2></div>
+        <div className="table-wrap"><table className="grid"><tbody>{d.recentActivity.map((a, i) => <tr key={i}><td>{when(a.created_at)}</td><td>{a.admin_email ?? '–'}</td><td>{a.action.replace(/[_.]/g, ' ')}</td><td>{a.slug ?? ''}</td><td className="muted">{a.detail}</td></tr>)}</tbody></table></div>
+        <p className="pad"><Link to="/platform/audit">Full activity log →</Link></p></section>
+    </>
+  );
+}
+
+function UserSearch() {
+  const toast = useToast();
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState<{ username: string; email: string | null; phone: string | null; org_id: number; slug: string; company: string; company_status: string }[]>([]);
+  useEffect(() => { const t = setTimeout(() => { if (q.trim().length < 2) { setRows([]); return; } papi(`/users?q=${encodeURIComponent(q)}`).then(setRows).catch((e) => toast(errMsg(e), true)); }, 250); return () => clearTimeout(t); }, [q, toast]);
+  return (
+    <>
+      <div className="page-head"><div><h1>Users</h1><p className="muted">Find anyone in any company by username, email or phone. Open their company to edit them, reset their password or enter as them.</p></div></div>
+      <section className="panel">
+        <div className="toolbar"><input className="input" type="search" autoFocus placeholder="Type at least 2 characters" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search users" /></div>
+        <div className="table-wrap"><table className="grid"><thead><tr><th>Username</th><th>Email</th><th>Phone</th><th>Company</th></tr></thead>
+          <tbody>{rows.map((r) => <tr key={`${r.org_id}-${r.username}`}><td><strong>{r.username}</strong></td><td>{r.email ?? '–'}</td><td>{r.phone ?? '–'}</td>
+            <td><Link to={`/platform/orgs/${r.org_id}`}>{r.company}</Link> <span className="muted">{r.slug}</span>{r.company_status !== 'active' && <span className="tag off" style={{ marginLeft: 6 }}>{r.company_status}</span>}</td></tr>)}</tbody></table></div>
+        {q.trim().length >= 2 && !rows.length && <div className="empty"><h2>No one found</h2></div>}
+      </section>
+    </>
+  );
+}
+
+function Payments() {
+  const toast = useToast();
+  const [q, setQ] = useState('');
+  const [d, setD] = useState<{ payments: { id: number; invoice_number: string; razorpay_payment_id: string; amount_paise: number; gst_paise: number; seats: number; period_start: string | null; period_end: string | null; paid_at: string; org_id: number; slug: string; name: string }[];
+    overdue: { org_id: number; slug: string; name: string; status: string; rz_status: string | null; grace_ends_at: string | null; current_period_end: string | null; razorpay_subscription_id: string | null }[] } | null>(null);
+  useEffect(() => { const t = setTimeout(() => papi(`/payments?q=${encodeURIComponent(q)}`).then(setD).catch((e) => toast(errMsg(e), true)), 200); return () => clearTimeout(t); }, [q, toast]);
+  const total = (d?.payments ?? []).reduce((a, p) => a + p.amount_paise, 0);
+  return (
+    <>
+      <div className="page-head"><div><h1>Payments</h1><p className="muted">Every payment received through Razorpay, and companies whose payment is overdue, expired or cancelled. Refunds and retries are done in the Razorpay dashboard.</p></div></div>
+      {d && d.overdue.length > 0 && <section className="panel"><div className="pad"><h2>Not paid up ({d.overdue.length})</h2></div>
+        <div className="table-wrap"><table className="grid"><thead><tr><th>Company</th><th>Status</th><th>Grace ends</th><th>Paid until</th><th>Razorpay subscription</th></tr></thead>
+          <tbody>{d.overdue.map((o) => <tr key={o.org_id}><td><Link to={`/platform/orgs/${o.org_id}`}><strong>{o.name}</strong></Link> <span className="muted">{o.slug}</span></td><td><span className="tag off">{o.status.replace('_', ' ')}</span>{o.rz_status && <span className="muted"> · {o.rz_status}</span>}</td><td>{day(o.grace_ends_at)}</td><td>{day(o.current_period_end)}</td><td className="muted">{o.razorpay_subscription_id ?? '–'}</td></tr>)}</tbody></table></div></section>}
+      <section className="panel">
+        <div className="toolbar"><input className="input" type="search" placeholder="Search by invoice, Razorpay payment id or company" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search payments" />
+          {d && <span className="muted">{d.payments.length} payments · {inr(total)}</span>}</div>
+        <div className="table-wrap"><table className="grid"><thead><tr><th>Paid</th><th>Company</th><th>Invoice</th><th>Razorpay payment</th><th className="r">Users</th><th className="r">GST</th><th className="r">Amount</th></tr></thead>
+          <tbody>{(d?.payments ?? []).map((p) => <tr key={p.id}><td>{day(p.paid_at)}</td><td><Link to={`/platform/orgs/${p.org_id}`}>{p.name}</Link></td><td>{p.invoice_number}</td><td className="muted">{p.razorpay_payment_id}</td><td className="num r">{p.seats}</td><td className="num r">{inr(p.gst_paise)}</td><td className="num r">{inr(p.amount_paise)}</td></tr>)}</tbody></table></div>
+        {d && !d.payments.length && <div className="empty"><h2>No payments yet</h2></div>}
+      </section>
+    </>
+  );
+}
+
+function Operators() {
+  const toast = useToast();
+  const [rows, setRows] = useState<{ id: number; email: string; two_factor: boolean; disabled_at: string | null; last_login_at: string | null; created_at: string; me: boolean }[] | null>(null);
+  const load = useCallback(() => { papi('/admins').then(setRows).catch((e) => toast(errMsg(e), true)); }, [toast]);
+  useEffect(() => { load(); }, [load]);
+  const set = async (id: number, action: 'disable' | 'enable') => { try { await papi(`/admins/${id}/${action}`, { method: 'POST', json: {} }); toast(action === 'disable' ? 'Login disabled' : 'Login enabled'); load(); } catch (e) { toast(errMsg(e), true); } };
+  return (
+    <>
+      <div className="page-head"><div><h1>Operators</h1><p className="muted">People who can sign in to this console. New operators, password resets and two-factor resets are done on the server with <code>npm run create-platform-admin -- email</code> (add <code>--reset-2fa</code> for a lost phone).</p></div></div>
+      <section className="panel"><div className="table-wrap"><table className="grid"><thead><tr><th>Email</th><th>Two-factor</th><th>Last sign-in</th><th>Status</th><th /></tr></thead>
+        <tbody>{(rows ?? []).map((a) => <tr key={a.id}><td><strong>{a.email}</strong>{a.me && <span className="muted"> (you)</span>}</td><td>{a.two_factor ? 'On' : <span className="tag off">not set up</span>}</td><td>{when(a.last_login_at)}</td>
+          <td><span className={`tag${a.disabled_at ? ' off' : ''}`}>{a.disabled_at ? 'disabled' : 'active'}</span></td>
+          <td className="r">{!a.me && (a.disabled_at ? <button className="btn quiet" onClick={() => set(a.id, 'enable')}>Enable</button> : <button className="btn quiet" onClick={() => set(a.id, 'disable')}>Disable</button>)}</td></tr>)}</tbody></table></div></section>
     </>
   );
 }
@@ -264,13 +543,17 @@ function Pricing() {
 
 function Activity() {
   const toast = useToast();
-  const [rows, setRows] = useState<{ id: number; admin_email: string; action: string; detail: string | null; created_at: string; slug: string | null }[] | null>(null);
-  useEffect(() => { papi('/audit').then(setRows).catch((e) => toast(errMsg(e), true)); }, [toast]);
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState<{ id: number; admin_email: string | null; action: string; detail: string | null; target_user: string | null; ip: string | null; created_at: string; slug: string | null; org_id: number | null }[] | null>(null);
+  useEffect(() => { const t = setTimeout(() => papi(`/audit?q=${encodeURIComponent(q)}`).then(setRows).catch((e) => toast(errMsg(e), true)), 200); return () => clearTimeout(t); }, [q, toast]);
   return (
     <>
-      <div className="page-head"><div><h1>Activity log</h1><p className="muted">Every operator action, newest first.</p></div></div>
-      <section className="panel"><div className="table-wrap"><table className="grid"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Company</th><th>Detail</th></tr></thead>
-        <tbody>{(rows ?? []).map((a) => <tr key={a.id}><td>{when(a.created_at)}</td><td>{a.admin_email}</td><td>{a.action.replace('_', ' ')}</td><td>{a.slug ?? '–'}</td><td className="muted">{a.detail}</td></tr>)}</tbody></table></div></section>
+      <div className="page-head"><div><h1>Activity log</h1><p className="muted">Every superadmin action, newest first: sign-ins, plan and subscription changes, user edits and password resets, and every change made while entered into a company.</p></div></div>
+      <section className="panel">
+        <div className="toolbar"><input className="input" type="search" placeholder="Search by action, operator, company, user or detail" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search activity" /></div>
+        <div className="table-wrap"><table className="grid"><thead><tr><th>When</th><th>Who</th><th>Action</th><th>Company</th><th>User</th><th>Detail</th><th>IP</th></tr></thead>
+          <tbody>{(rows ?? []).map((a) => <tr key={a.id}><td style={{ whiteSpace: 'nowrap' }}>{when(a.created_at)}</td><td>{a.admin_email ?? '–'}</td><td>{a.action.replace(/[_.]/g, ' ')}</td>
+            <td>{a.org_id ? <Link to={`/platform/orgs/${a.org_id}`}>{a.slug}</Link> : '–'}</td><td>{a.target_user ?? ''}</td><td className="muted">{a.detail}</td><td className="muted" style={{ fontSize: 12 }}>{a.ip}</td></tr>)}</tbody></table></div></section>
     </>
   );
 }
@@ -283,7 +566,11 @@ export function PlatformApp() {
   return (
     <Routes>
       <Route element={<Layout onOut={() => { store.clear(); setAuthed(false); }} />}>
-        <Route index element={<Companies />} />
+        <Route index element={<Dashboard />} />
+        <Route path="companies" element={<Companies />} />
+        <Route path="users" element={<UserSearch />} />
+        <Route path="payments" element={<Payments />} />
+        <Route path="operators" element={<Operators />} />
         <Route path="orgs/:id" element={<CompanyPage />} />
         <Route path="pricing" element={<Pricing />} />
         <Route path="audit" element={<Activity />} />
