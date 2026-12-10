@@ -33,7 +33,7 @@ await page.getByRole('link', { name: 'Billing', exact: true }).click();
 // Per-user plans (2026-12-10): Starter Rs 299, Growth Rs 499, Enterprise Rs 799 per user + GST; add-ons Rs 99 per user.
 page.on('dialog', (d) => d.accept());
 await page.getByText(/Free trial: 30 days left/).waitFor();
-await page.getByText('₹5,888.20').waitFor(); // Growth suggested: 10 users x Rs 588.82 (Rs 499 + 18% GST)
+await page.getByText('₹2,944.10').waitFor(); // Growth suggested: 5 users (its minimum; the admin is the only user) x Rs 588.82 (Rs 499 + 18% GST)
 await page.getByText('Coming soon: Two-factor sign-in for admins').waitFor();
 await page.waitForTimeout(1000); await page.screenshot({ path: `${out}/b1-billing-trial.png`, fullPage: true });
 await page.getByRole('radio', { name: /^Starter/ }).click();

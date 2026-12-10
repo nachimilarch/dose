@@ -43,7 +43,7 @@ export function BillingPage() {
   const { reload } = useAuth();
   const [b, setB] = useState<Billing | null>(null);
   const [tier, setTier] = useState<TierCode>('growth');
-  const [users, setUsers] = useState(10);
+  const [users, setUsers] = useState(5);
   const [addons, setAddons] = useState<AddonCode[]>([]);
   const [cycle, setCycle] = useState<Cycle>('monthly');
   const [busy, setBusy] = useState(false);

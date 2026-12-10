@@ -100,7 +100,7 @@ Per-user plans (since 2026-12-10, platform migration `009_user_plans.sql`). List
 | Plan | Price | Users | What it includes |
 |---|---|---|---|
 | **Starter** (`PRICE_STARTER_PAISE=29900`) | ₹299 | 1 to 15 | Doctor calls with e-detailing and geofenced reports, GPS attendance, tour and day planning, expenses and leave |
-| **Growth** (`PRICE_GROWTH_PAISE=49900`) | ₹499 | 10+ | Starter + RCPA, campaigns, targets, secondary sales, reports and live map, compliance grades, imports, AI assistant |
+| **Growth** (`PRICE_GROWTH_PAISE=49900`) | ₹499 | 5+ | Starter + RCPA, campaigns, targets, secondary sales, reports and live map, compliance grades, imports, AI assistant |
 | **Enterprise** (`PRICE_ENTERPRISE_PAISE=79900`) | ₹799 | 50+ | Growth + Billing and Payslips included, priority support. Annual contract, set up by the operator. Admin two-factor sign-in is listed as *coming soon* (not built). |
 
 - **Add-ons, ₹99 per user per month each** on Starter and Growth (prices edited in the operator console under **Pricing**):

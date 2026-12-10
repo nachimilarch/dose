@@ -18,7 +18,7 @@ export const TIERS = {
     planned: [],
   },
   growth: {
-    code: 'growth', name: 'Growth', minUsers: 10, maxUsers: null, includes: ['insights'], selfServe: true, cycles: ['monthly', 'annual'], annualDiscount: true,
+    code: 'growth', name: 'Growth', minUsers: 5, maxUsers: null, includes: ['insights'], selfServe: true, cycles: ['monthly', 'annual'], annualDiscount: true,
     userPaise: () => config.PRICE_GROWTH_PAISE,
     features: ['Everything in Starter', 'RCPA', 'Campaigns', 'Targets and secondary sales', 'Reports and live map', 'Compliance grades', 'Excel and CSV imports', 'AI assistant'],
     planned: [],

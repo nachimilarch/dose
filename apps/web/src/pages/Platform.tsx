@@ -217,7 +217,7 @@ function CompanyPage() {
           <span className="muted" style={{ fontSize: 13 }}>Set plan by hand (Enterprise, or manual billing). Uses the add-on switches above for Starter and Growth:</span>
           {(['starter', 'growth', 'enterprise'] as const).map((tier) => (
             <button key={tier} className="btn" disabled={!!busy} onClick={() => {
-              const users = Number(prompt(`Number of billed users for ${tier}?`, tier === 'enterprise' ? '50' : tier === 'growth' ? '10' : '5'));
+              const users = Number(prompt(`Number of billed users for ${tier}?`, tier === 'enterprise' ? '50' : '5'));
               if (!Number.isInteger(users) || users < 1) return;
               const addons = tier === 'enterprise' ? [] : d.addons.filter((a) => a.enabled && (a.code === 'billing' || a.code === 'payslips')).map((a) => a.code);
               run('plan', () => papi(`/orgs/${org.id}/plan`, { json: { tier, users, addons } }), `Plan set to ${tier}, ${users} users${addons.length ? ` + ${addons.join(' + ')}` : ''}`);

@@ -158,7 +158,7 @@ test('extend trial pushes the end date and reopens writes', async () => {
 
 test('operator sets add-on prices and can switch an add-on for a company', async () => {
   const list = (await call('/api/platform/addons', { token: op })).body;
-  assert.deepEqual(list.tiers.map((t) => [t.code, t.userListPaise, t.minUsers, t.maxUsers]), [['starter', 29900, 1, 15], ['growth', 49900, 10, null], ['enterprise', 79900, 50, null]]);
+  assert.deepEqual(list.tiers.map((t) => [t.code, t.userListPaise, t.minUsers, t.maxUsers]), [['starter', 29900, 1, 15], ['growth', 49900, 5, null], ['enterprise', 79900, 50, null]]);
   assert.equal(list.annualDiscountPercent, 15);
   assert.equal(list.trialDays, 30);
   assert.deepEqual(list.addons.map((a) => [a.code, a.price_per_user_paise, a.per]), [['billing', 9900, 'user'], ['payslips', 9900, 'user'], ['insights', 0, 'company']]);
