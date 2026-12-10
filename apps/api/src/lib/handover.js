@@ -37,6 +37,7 @@ export const SPECIAL = [
 export const STAYS = [
   'payslips.user_id', 'payslip_adjustments.user_id', 'employee_profiles.user_id', 'exstation_rates.scope_user_id',
   'notifications.user_id', 'push_tokens.user_id', 'ai_usage.user_id', 'reassignments.from_user_id',
+  'consents.user_id', // a person's own notice answers stay with them
 ];
 
 const count = async (db, table, column, id) => Number((await db.query('SELECT COUNT(*) AS n FROM ?? WHERE ?? = ?', [table, column, id]))[0][0].n);
