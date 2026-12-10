@@ -19,7 +19,7 @@ export const TIERS: Tier[] = [
     items: ['Everything in Growth', 'Billing and Payslips add-ons included', 'Starts after setup, so no days are lost', 'No card needed'] },
   { id: 'starter', name: 'Starter', price: 299, fit: 'For 1 to 15 users', blurb: 'Your reps’ daily field work, with their manager in the loop.', cta: 'Start free trial', to: '/signup',
     items: ['Doctor calls with e-detailing and geofenced call reports', 'Attendance with GPS', 'Tour and day planning', 'Expenses and leave with manager approval'] },
-  { id: 'growth', name: 'Growth', price: 499, fit: 'For 10 or more users', blurb: 'For managers who run the field from data.', cta: 'Start free trial', to: '/signup', popular: true, lead: 'Everything in Starter, plus',
+  { id: 'growth', name: 'Growth', price: 499, fit: 'For 5 or more users', blurb: 'For managers who run the field from data.', cta: 'Start free trial', to: '/signup', popular: true, lead: 'Everything in Starter, plus',
     items: ['RCPA', 'Campaigns', 'Targets and secondary sales', 'Reports and live map', 'Compliance grades', 'Excel and CSV imports', 'AI assistant'] },
   { id: 'enterprise', name: 'Enterprise', price: 799, fit: 'For 50 or more users', blurb: 'For large field forces that want us alongside.', cta: 'Contact us', to: '/contact', lead: 'Everything in Growth, plus', annualOnly: true,
     items: ['Billing included: GST invoices, stock, collections', 'Payslips included', 'Priority support', 'Annual contract'], soon: ['Two-factor sign-in for admins'] },
@@ -49,7 +49,7 @@ const FEATURES = [
 export const FAQ = [
   { q: 'When does the free trial start?', a: `After setup. Sign up, add your products, detailing slides, team and doctor lists, then start the ${TRIAL_DAYS}-day trial for up to ${TRIAL_USERS} users, with every feature. Until then your team cannot sign in, and no days are used up.` },
   { q: 'Do reps need to install anything?', a: 'No. DOSE works in the browser on any phone or computer. Location needs a secure (https) connection, which DOSE uses.' },
-  { q: 'How is the price worked out?', a: `Per user per month, plus GST. Every active user counts, including your company admin. Starter is ${inr(299)} per user for 1 to 15 users: doctor calls with detailing, GPS attendance, tour planning, expenses and leave. Growth is ${inr(499)} per user for 10 or more users and adds RCPA, campaigns, targets, secondary sales, reports, compliance grades, imports and the AI assistant. Enterprise is ${inr(799)} per user for 50 or more users on an annual contract, with Billing, Payslips and priority support included. Pay yearly and save ${ANNUAL_OFF}%.` },
+  { q: 'How is the price worked out?', a: `Per user per month, plus GST. Every active user counts, including your company admin. Starter is ${inr(299)} per user for 1 to 15 users: doctor calls with detailing, GPS attendance, tour planning, expenses and leave. Growth is ${inr(499)} per user for 5 or more users and adds RCPA, campaigns, targets, secondary sales, reports, compliance grades, imports and the AI assistant. Enterprise is ${inr(799)} per user for 50 or more users on an annual contract, with Billing, Payslips and priority support included. Pay yearly and save ${ANNUAL_OFF}%.` },
   { q: 'What are the add-ons?', a: `Billing (GST invoices, stock, collections) and Payslips (salary set-up and monthly payslips) are ${inr(ADDON)} per user per month each on Starter and Growth, plus GST. Both are included in Enterprise.` },
   { q: 'Is there a setup fee?', a: 'Only if you want us to set things up for you. Guided setup is a one-time ₹5,000 to ₹15,000 + GST depending on the size of your team and data. It is free on Growth and when you pay yearly. You can always set up yourself at no cost.' },
   { q: 'Can we change the 100 m rule?', a: 'Yes. The reporting radius is a company setting, from 25 m to 1 km. A wrong clinic pin can be reset by the rep or their manager, and is set again on the next visit.' },
@@ -92,7 +92,7 @@ export function Landing() {
   const perYear = (p: number) => Math.round(p * 12 * (100 - ANNUAL_OFF) / 100);     // annual = 15% off, to the rupee
   const perMonth = (p: number, yearly: boolean) => (yearly ? Math.round(perYear(p) / 12) : p);
   const calcPrice = calcPlan === 'growth' ? 499 : 299;
-  const min = calcPlan === 'growth' ? 10 : 1;
+  const min = calcPlan === 'growth' ? 5 : 1;
   const billed = Math.max(users, min);
   const calcNote = calcPlan === 'starter' && users > 15 ? 'Starter is for up to 15 users. Choose Growth for a bigger team.'
     : users < min ? `${calcPlan === 'growth' ? 'Growth' : 'Starter'} is billed for at least ${min} users.` : `${users} people, including managers and your admin.`;

@@ -120,7 +120,7 @@ test('detailing images: uploaded per company, ids never leak across companies', 
 test('database-level isolation: company A\'s DB user is refused access to company B\'s database', async () => {
   const [orgs] = await platform.query("SELECT slug, db_name, db_user, db_pass_enc FROM organizations ORDER BY id");
   const [a, b] = orgs;
-  const conn = await mysql.createConnection({ host: '127.0.0.1', user: a.db_user, password: decrypt(a.db_pass_enc), database: a.db_name });
+  const conn = await mysql.createConnection({ host: '127.0.0.1', port: 3327, user: a.db_user, password: decrypt(a.db_pass_enc), database: a.db_name });
   const [own] = await conn.query('SELECT COUNT(*) AS n FROM users');
   assert.equal(own[0].n, 1);
   await assert.rejects(conn.query(`SELECT * FROM \`${b.db_name}\`.users`), /denied/i);

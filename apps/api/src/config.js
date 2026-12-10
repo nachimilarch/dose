@@ -32,7 +32,7 @@ const schema = z.object({
   PRICE_PER_USER_PAISE: z.coerce.number().int().positive().default(49900), // legacy per-user price, kept only for old records
   // Per-user plans (2026-12-10). List prices per user per month, before GST.
   PRICE_STARTER_PAISE: z.coerce.number().int().positive().default(29900),     // Rs 299: core field work, 1 to 15 users
-  PRICE_GROWTH_PAISE: z.coerce.number().int().positive().default(49900),      // Rs 499: Starter + Growth features, 10+ users
+  PRICE_GROWTH_PAISE: z.coerce.number().int().positive().default(49900),      // Rs 499: Starter + Growth features, 5+ users
   PRICE_ENTERPRISE_PAISE: z.coerce.number().int().positive().default(79900),  // Rs 799: Growth + Billing + Payslips, 50+ users, annual
   ANNUAL_DISCOUNT_PERCENT: z.coerce.number().min(0).max(50).default(15),      // annual billing: 12 months less this much
   MIN_BILLED_USERS: z.coerce.number().int().min(1).default(1),                 // no plan bills fewer users than this
