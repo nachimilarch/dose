@@ -1,6 +1,6 @@
 import type { IconType } from 'react-icons';
-import { IoGiftOutline, IoPieChartOutline, IoBagHandleOutline, IoShieldCheckmarkOutline, IoTodayOutline, IoGridOutline, IoNotificationsOutline, IoCalendarOutline, IoLocationOutline, IoClipboardOutline, IoMegaphoneOutline, IoTimeOutline, IoBuildOutline, IoWalletOutline, IoTrendingUpOutline, IoStorefrontOutline, IoMapOutline, IoBarChartOutline, IoReceiptOutline, IoCashOutline, IoCubeOutline, IoPeopleOutline, IoStatsChartOutline, IoMedkitOutline, IoFlaskOutline, IoAlbumsOutline, IoSunnyOutline, IoPeopleCircleOutline, IoDocumentTextOutline, IoBriefcaseOutline, IoSwapHorizontalOutline, IoSparklesOutline, IoCardOutline, IoSettingsOutline,
-  IoGift, IoPieChart, IoBagHandle, IoShieldCheckmark, IoToday, IoGrid, IoNotifications, IoCalendar, IoLocation, IoClipboard, IoMegaphone, IoTime, IoBuild, IoWallet, IoTrendingUp, IoStorefront, IoMap, IoBarChart, IoReceipt, IoCash, IoCube, IoPeople, IoStatsChart, IoMedkit, IoFlask, IoAlbums, IoSunny, IoPeopleCircle, IoDocumentText, IoBriefcase, IoSwapHorizontal, IoSparkles, IoCard, IoSettings } from 'react-icons/io5';
+import { IoGiftOutline, IoPieChartOutline, IoBagHandleOutline, IoShieldCheckmarkOutline, IoTodayOutline, IoGridOutline, IoNotificationsOutline, IoCalendarOutline, IoLocationOutline, IoClipboardOutline, IoMegaphoneOutline, IoTimeOutline, IoBuildOutline, IoWalletOutline, IoTrendingUpOutline, IoStorefrontOutline, IoMapOutline, IoBarChartOutline, IoReceiptOutline, IoCashOutline, IoCubeOutline, IoPeopleOutline, IoStatsChartOutline, IoMedkitOutline, IoFlaskOutline, IoAlbumsOutline, IoSunnyOutline, IoPeopleCircleOutline, IoDocumentTextOutline, IoBriefcaseOutline, IoSwapHorizontalOutline, IoSparklesOutline, IoCardOutline, IoSettingsOutline, IoFingerPrintOutline,
+  IoGift, IoPieChart, IoBagHandle, IoShieldCheckmark, IoToday, IoGrid, IoNotifications, IoCalendar, IoLocation, IoClipboard, IoMegaphone, IoTime, IoBuild, IoWallet, IoTrendingUp, IoStorefront, IoMap, IoBarChart, IoReceipt, IoCash, IoCube, IoPeople, IoStatsChart, IoMedkit, IoFlask, IoAlbums, IoSunny, IoPeopleCircle, IoDocumentText, IoBriefcase, IoSwapHorizontal, IoSparkles, IoCard, IoSettings, IoFingerPrint } from 'react-icons/io5';
 
 export type Role = 'admin' | 'L3' | 'L2' | 'L1';
 export type Addon = 'billing' | 'payslips' | 'insights';
@@ -61,6 +61,7 @@ export const NAV: NavGroup[] = [
   { group: 'Company', tone: 'indigo', items: [
     { id: 'billing', label: 'Billing', to: '/billing', icon: IoCardOutline, iconOn: IoCard, roles: ADMIN },
     { id: 'settings', label: 'Company settings', to: '/settings', icon: IoSettingsOutline, iconOn: IoSettings, roles: ADMIN },
+    { id: 'privacy', label: 'Privacy & data', to: '/privacy-tools', icon: IoFingerPrintOutline, iconOn: IoFingerPrint, roles: ADMIN },
   ] },
 ];
 

@@ -300,7 +300,7 @@ export function Landing() {
         <div className="mk-wrap mk-foot-in">
           <div className="mk-logo"><DoseLogo /><small>Data-centric Operations for Sales Executives</small></div>
           <nav aria-label="Footer"><a href="#pricing">Pricing</a><a href="#faq">FAQ</a><Link to="/login">Sign in</Link><Link to="/signup">Start free trial</Link><a href="tel:+918686903927">+91 86869 03927</a></nav>
-          <nav aria-label="Policies" className="mk-foot-legal"><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link><Link to="/refund-policy">Cancellation &amp; refunds</Link><Link to="/delivery">Service delivery</Link><Link to="/contact">Contact us</Link></nav>
+          <nav aria-label="Policies" className="mk-foot-legal"><Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link><Link to="/dpa">Data processing</Link><Link to="/refund-policy">Cancellation &amp; refunds</Link><Link to="/delivery">Service delivery</Link><Link to="/contact">Contact us</Link></nav>
           <p>© {new Date().getFullYear()} Milarch Pharmacy Private Limited. DOSE is a Milarch Pharmacy Private Limited product.</p>
         </div>
       </footer>

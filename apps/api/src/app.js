@@ -36,6 +36,8 @@ import ai from './routes/ai.js';
 import summary from './routes/summary.js';
 import platformRoutes from './routes/platform.js';
 import exportRoutes from './routes/export.js';
+import privacy from './routes/privacy.js';
+import rateLimit from 'express-rate-limit';
 import billing, { razorpayWebhook } from './routes/billing.js';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -60,6 +62,12 @@ export function createApp() {
     })
   );
 
+  // Browser features: location and camera only for DOSE itself (GPS attendance, geofenced calls, bill photos); nothing else.
+  app.use((req, res, next) => {
+    res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(self), microphone=(), payment=(self "https://checkout.razorpay.com" "https://api.razorpay.com"), usb=(), interest-cohort=()');
+    next();
+  });
+
   const origins = config.ALLOWED_ORIGINS.split(',').map((s) => s.trim()).filter(Boolean);
   app.use(
     cors({
@@ -71,12 +79,26 @@ export function createApp() {
   app.post('/api/webhooks/razorpay', express.raw({ type: '*/*', limit: '1mb' }), razorpayWebhook);
   app.use(express.json({ limit: '200kb' }));
 
+  // API answers hold personal data: browsers and proxies must not keep copies of them.
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+  // A generous ceiling per address across the whole API, against scraping and floods. A whole office behind one address
+  // stays well under it; sign-in, sign-up, reset and export have their own tighter limits.
+  app.use('/api', rateLimit({
+    windowMs: 5 * 60 * 1000, limit: 3000, standardHeaders: true, legacyHeaders: false,
+    skip: (req) => process.env.NODE_ENV === 'test' || req.path === '/health',
+    message: { error: 'Too many requests from your network. Please wait a few minutes and try again.' },
+  }));
+
   app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
   app.use('/api', authRoutes);
   app.use('/api', account);
   // These two carry their own auth; routers mounted below apply company auth to every /api path, so they must come first.
   app.use('/api', platformRoutes);
   app.use('/api', exportRoutes);
+  app.use('/api', privacy);
   app.use('/api', publicLogo);
   app.use('/api', settings);
   app.use('/api', products);

@@ -44,6 +44,7 @@ const schema = z.object({
   SELLER_NAME: z.string().default('Milarch Tech'),
   SELLER_GSTIN: z.string().default(''),
   SELLER_ADDRESS: z.string().default(''),
+  SELLER_SAC: z.string().regex(/^(\d{6})?$/, 'SELLER_SAC must be a 6-digit SAC code').default(''), // printed on DOSE's own invoices; confirm with your CA
 
   // ---- Backups ----
   BACKUP_DIR: z.string().default('./backups'),

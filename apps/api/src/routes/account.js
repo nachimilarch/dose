@@ -7,6 +7,7 @@ import { getTenant } from '../db/tenants.js';
 import { requireAuth, signToken } from '../middleware/auth.js';
 import { issueToken, consumeToken } from '../auth/tokens.js';
 import { sendMail } from '../mail/mailer.js';
+import { passwordProblem } from '../lib/passwordPolicy.js';
 import { appLink, verifyEmailMail, resetPasswordMail, passwordChangedMail } from '../mail/templates.js';
 
 const router = Router();
@@ -53,6 +54,9 @@ router.post('/auth/forgot', limiter(8), async (req, res) => {
 router.post('/auth/reset', limiter(15), async (req, res) => {
   const p = z.object({ token: z.string().min(20).max(100), password }).safeParse(req.body);
   if (!p.success) return res.status(400).json({ error: p.error.issues[0].message });
+  // Checked before the token is used up, so a weak choice does not cost the person their link.
+  const weakFirst = passwordProblem(p.data.password);
+  if (weakFirst) return res.status(400).json({ error: weakFirst });
   const t = await consumeToken(p.data.token, 'reset_password');
   if (!t) return res.status(400).json({ error: 'This reset link is invalid or has expired. Request a new one.' });
   const tenant = await getTenant(t.org_id);
@@ -93,6 +97,8 @@ router.post('/auth/change-password', requireAuth, limiter(10), async (req, res) 
   const [[row]] = await req.db.query('SELECT password_hash FROM users WHERE id = ?', [req.user.id]);
   if (!(await bcrypt.compare(p.data.current, row.password_hash))) return res.status(400).json({ error: 'Your current password is not correct.' });
   if (p.data.current === p.data.password) return res.status(400).json({ error: 'Choose a password different from the current one.' });
+  const weak = passwordProblem(p.data.password, { username: req.user.username, company: req.org.slug });
+  if (weak) return res.status(400).json({ error: weak });
   await req.db.query('UPDATE users SET password_hash = ?, password_changed_at = ? WHERE id = ?', [await bcrypt.hash(p.data.password, 11), nowSec(), req.user.id]);
   const [[d]] = await platform.query('SELECT email FROM user_directory WHERE org_id = ? AND username = ?', [req.org.id, req.user.username]);
   if (d?.email) sendMail({ to: d.email, ...passwordChangedMail({ name: req.user.full_name, company: req.org.name }) });

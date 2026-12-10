@@ -16,8 +16,8 @@ const { decrypt } = await import('../src/crypto.js');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
 
 let server, base;
-const A = { company: 'alpha-pharma', username: 'alice', password: 'alice-password-1' };
-const B = { company: 'beta-remedies', username: 'bob', password: 'bob-password-12' };
+const A = { company: 'alpha-pharma', username: 'alice', password: 'a1pha-secret-pass' };
+const B = { company: 'beta-remedies', username: 'bob', password: 'b3ta-secret-pass' };
 
 const call = async (path, { token, method = 'GET', json, form } = {}) => {
   const headers = {};

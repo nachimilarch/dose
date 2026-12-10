@@ -161,9 +161,13 @@ router.post('/attendance/pings', async (req, res) => {
     })).min(1).max(200),
   }).safeParse(req.body);
   if (!p.success) return bad(res, p);
-  const [[att]] = await req.db.query('SELECT id FROM attendance WHERE user_id = ? AND work_date = ? AND clock_out_at IS NULL', [req.user.id, todayIST()]);
+  const [[att]] = await req.db.query('SELECT id, clock_out_at FROM attendance WHERE user_id = ? AND work_date = ?', [req.user.id, todayIST()]);
+  // Location is collected only for a working day: points from someone who has not clocked in today are not stored
+  // (the privacy notice says tracking runs from clock-in to clock-out). A backlog sent after clock-out is still kept.
+  if (!att) return res.status(201).json({ saved: 0 });
+  const attId = att.clock_out_at ? null : att.id;
   const rows = p.data.pings.map((x) => [
-    req.user.id, att?.id ?? null, x.lat, x.lng, x.accuracy ?? null, x.battery ?? null,
+    req.user.id, attId, x.lat, x.lng, x.accuracy ?? null, x.battery ?? null,
     x.recordedAt ? new Date(x.recordedAt) : new Date(),
   ]);
   await req.db.query('INSERT INTO location_pings (user_id, attendance_id, latitude, longitude, accuracy_m, battery_pct, recorded_at) VALUES ?', [rows]);

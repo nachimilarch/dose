@@ -4,6 +4,7 @@ import { IoChevronForward, IoEllipsisHorizontal, IoLockClosed, IoLogOutOutline, 
 import { visibleNav, type NavItem, type Role } from '../nav';
 import { useLocationTracking } from '../components/ClockIn';
 import { SyncBanner } from '../components/SyncBanner';
+import { LocationNotice } from '../components/LocationNotice';
 import { Palette } from '../components/Palette';
 import { useCardTables } from '../hooks-tables';
 import { api } from '../api';
@@ -100,6 +101,7 @@ export function Shell() {
             <button className="linklike" onClick={() => api<{ message: string }>('/auth/resend-verification', { method: 'POST' }).then((r) => toast(r.message)).catch((e) => toast(errMsg(e), true))}>Resend the email</button>
           </div>
         )}
+        {!me.impersonating && <LocationNotice />}
         <Outlet />
       </main>
       <nav className="phonebar" aria-label="Quick">

@@ -2,6 +2,7 @@ import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { getTenant } from '../db/tenants.js';
 import { platform } from '../db/platform.js';
+import { audit, requestLabel } from '../lib/audit.js';
 
 export const signToken = (user, orgId) =>
   jwt.sign({ sub: user.id, org: orgId, role: user.role }, config.JWT_SECRET, { expiresIn: config.JWT_TTL, algorithm: 'HS256' });
@@ -42,6 +43,12 @@ export async function requireAuth(req, res, next) {
             .catch(() => {});
         });
       }
+    }
+    // Company audit log: every change an admin makes (and every change made in support mode) is recorded with who, what and the result.
+    if ((user.role === 'admin' || payload.imp) && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+      res.on('finish', () => {
+        if (res.statusCode < 400) audit(req, 'admin.request', null, null, { request: requestLabel(req), status: res.statusCode });
+      });
     }
     next();
   } catch (e) {

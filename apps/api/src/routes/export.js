@@ -5,6 +5,7 @@ import path from 'node:path';
 import rateLimit from 'express-rate-limit';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { createBackup } from '../backup/backup.js';
+import { audit } from '../lib/audit.js';
 
 const router = Router();
 const limiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 3, standardHeaders: true, legacyHeaders: false, skip: () => process.env.NODE_ENV === 'test',
@@ -15,6 +16,7 @@ const limiter = rateLimit({ windowMs: 10 * 60 * 1000, limit: 3, standardHeaders:
 router.get('/export', requireAuth, requireRole('admin'), limiter, async (req, res, next) => {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'cipher-export-'));
   try {
+    audit(req, 'data.company_export');
     const r = await createBackup(req.org.id, { destDir: dir, includeSecrets: false, encrypt: false, record: false });
     res.download(r.file, `${req.org.slug}-data-export.tgz`, (err) => {
       fsp.rm(dir, { recursive: true, force: true }).catch(() => {});
