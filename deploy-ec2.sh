@@ -76,7 +76,8 @@ echo "== 6/7 Restart dose-api and health check"
 
 echo "== 7/7 Check the server serves this build"
 WANT=$(shasum -a 1 apps/web/dist/index.html | cut -d' ' -f1)
-GOT=$("${SSH[@]}" "curl -sf localhost:8100/ | sha1sum" | cut -d' ' -f1)
+# An app route gets the SPA shell; "/" may be a prerendered page (apps/api/src/web.js).
+GOT=$("${SSH[@]}" "curl -sf localhost:8100/day | sha1sum" | cut -d' ' -f1)
 if [ "$WANT" != "$GOT" ]; then echo "SERVED PAGE IS NOT THIS BUILD"; exit 1; fi
 "${SSH[@]}" "echo $COMMIT > $REMOTE/DEPLOYED_COMMIT"
 echo "== Done: $COMMIT is live"

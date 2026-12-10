@@ -142,7 +142,7 @@ export function softwareApplication() {
     offers: [
       { ...offer('Free trial', 0, `${TRIAL_DAYS} days, up to ${TRIAL_USERS} users, every feature, no card needed.`), priceSpecification: undefined },
       offer('Starter', PRICES.starter, 'For 1 to 15 users: doctor calls with e-detailing and geofenced reports, GPS attendance, tour planning, expenses and leave.'),
-      offer('Growth', PRICES.growth, 'For 10 or more users: everything in Starter plus RCPA, campaigns, targets and secondary sales, reports and live map, compliance grades, imports and the AI assistant.'),
+      offer('Growth', PRICES.growth, 'For 5 or more users: everything in Starter plus RCPA, campaigns, targets and secondary sales, reports and live map, compliance grades, imports and the AI assistant.'),
       offer('Enterprise', PRICES.enterprise, 'For 50 or more users on an annual contract: everything in Growth with Billing, Payslips and priority support included.'),
       offer('Billing add-on', ADDON, 'GST invoices, stock, purchases, collections and outstanding. Included in Enterprise.'),
       offer('Payslips add-on', ADDON, 'Salary set-up and monthly payslips from attendance. Included in Enterprise.'),
@@ -186,7 +186,7 @@ Key facts:
 - What it is: pharma sales force automation (SFA) and field-force management software, used in the browser on any phone or computer.
 - Who it is for: ${ENTITY.audience}
 - Maker: ${ENTITY.maker} (legal name ${BIZ.legalName}), ${BIZ.address}. Phone ${BIZ.phone}, email ${BIZ.email}.
-- Pricing (per user per month, plus GST): Starter ₹${PRICES.starter} (1 to 15 users), Growth ₹${PRICES.growth} (10 or more users), Enterprise ₹${PRICES.enterprise} (50 or more users, annual contract, Billing and Payslips included). Billing and Payslips add-ons ₹${ADDON} each on Starter and Growth. ${ANNUAL_OFF}% off when paid yearly (Starter and Growth). Free trial: ${TRIAL_DAYS} days, up to ${TRIAL_USERS} users, every feature, no card, starts after setup.
+- Pricing (per user per month, plus GST): Starter ₹${PRICES.starter} (1 to 15 users), Growth ₹${PRICES.growth} (5 or more users), Enterprise ₹${PRICES.enterprise} (50 or more users, annual contract, Billing and Payslips included). Billing and Payslips add-ons ₹${ADDON} each on Starter and Growth. ${ANNUAL_OFF}% off when paid yearly (Starter and Growth). Free trial: ${TRIAL_DAYS} days, up to ${TRIAL_USERS} users, every feature, no card, starts after setup.
 - Not included today: e-invoice (IRN) and e-way bill generation, PF/ESI/TDS in payslips, two-factor sign-in for company admins.
 
 ## Pages
