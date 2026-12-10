@@ -23,7 +23,8 @@ export const fetchBrand = (slug: string) => api<Brand>(`/public/branding/${encod
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [brand, setBrand] = useState<Brand>(DEFAULT_BRAND);
-  const [loading, setLoading] = useState(true);
+  // Without a saved token there is nothing to load: render at once, so prerendered public pages never blank out.
+  const [loading, setLoading] = useState(() => !!tokenStore.get());
 
   const signOut = useCallback(() => {
     tokenStore.clear();

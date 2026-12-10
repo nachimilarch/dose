@@ -23,6 +23,7 @@ import { Compliance } from './pages/Compliance';
 import { Setup, SetupPending } from './pages/Setup';
 import { Landing } from './pages/Landing';
 import { Legal } from './pages/Legal';
+import { PUBLIC_PAGES } from './pages/Public';
 import { Onboard } from './pages/Onboard';
 import { Products } from './pages/Products';
 import { Detailing } from './pages/Detailing';
@@ -98,6 +99,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/platform/*" element={<PlatformApp />} />
             <Route path="/login" element={<Login />} />
             {['/terms', '/privacy', '/dpa', '/refund-policy', '/delivery', '/contact'].map((p) => <Route key={p} path={p} element={<Legal />} />)}
+            {PUBLIC_PAGES.map((p) => <Route key={p.path} path={p.path} element={p.element} />)}
             <Route path="/signup" element={<Onboard />} />
             <Route path="/signup/form" element={<Signup />} />
             <Route path="/forgot" element={<Forgot />} />
