@@ -153,7 +153,7 @@ export function Team() {
           <tbody>{(users ?? []).map((u) => (
             <tr key={u.id}><td><strong>{u.full_name}</strong><div className="muted" style={{ fontSize: 13 }}>{u.designation ?? ''}</div></td><td>{u.username}</td><td>{ROLE[u.role]}</td>
               <td>{u.manager_ids.length ? u.manager_ids.map(nameOf).join(', ') : '–'}</td>
-              <td><span className={`tag${u.status === 'active' ? '' : ' off'}`}>{u.status === 'active' ? 'Active' : 'Inactive'}</span></td>
+              <td><span className={`tag ${u.status === 'active' ? 'approved' : 'rejected'}`}>{u.status === 'active' ? 'Active' : 'Inactive'}</span></td>
               <td className="r nowrap">{isAdmin && <button className="btn quiet" onClick={() => setEditing(u)} aria-label={`Edit ${u.full_name}`}>Edit</button>}{isAdmin && u.id !== me?.user.id && (u.status === 'active' ? <button className="btn quiet danger" onClick={() => setStatus(u, 'inactive')}>Deactivate</button> : <button className="btn quiet" onClick={() => setStatus(u, 'active')}>Reactivate</button>)}{isAdmin && u.id !== me?.user.id && <button className="btn quiet danger" onClick={() => remove(u)} aria-label={`Remove ${u.full_name}`}>Remove</button>}</td></tr>))}</tbody></table>
       </section>
       {importing && <ImportDialog path="users" noun="team member" onClose={() => setImporting(false)} onDone={load}

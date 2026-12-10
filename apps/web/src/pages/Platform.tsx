@@ -247,7 +247,7 @@ function Pricing() {
   const paid = (code: string) => code === 'billing' || code === 'payslips';
   return (
     <>
-      <div className="page-head"><div><h1>Pricing</h1><p className="muted">Per user per month{p.priceIncludesGst ? ', GST included' : ', plus GST'}, at least {p.minBilledUsers} users billed. Annual is {p.annualDiscountPercent}% off. Free trial: {p.trialDays} days with everything. Plan prices are set by PRICE_STARTER_PAISE, PRICE_GROWTH_PAISE and PRICE_ENTERPRISE_PAISE in the server settings; add-on prices here.</p></div></div>
+      <div className="page-head"><div><h1>Pricing</h1><p className="muted">Per user per month{p.priceIncludesGst ? ', GST included' : ', plus GST'}{p.minBilledUsers > 1 ? `, at least ${p.minBilledUsers} users billed` : ''}. Annual is {p.annualDiscountPercent}% off. Free trial: {p.trialDays} days with everything. Plan prices are set by PRICE_STARTER_PAISE, PRICE_GROWTH_PAISE and PRICE_ENTERPRISE_PAISE in the server settings; add-on prices here.</p></div></div>
       <div className="stats">{p.tiers.map((t) => <Stat key={t.code} label={`${t.name} (${t.maxUsers ? `${t.minUsers} to ${t.maxUsers}` : `${t.minUsers}+`} users${t.cycles.length === 1 ? ', annual' : ''})`} value={`${inr(t.userListPaise)} / user · ${inr(t.annualUserListPaise)} / year`} />)}</div>
       <section className="panel"><div className="table-wrap"><table className="grid"><thead><tr><th>Feature</th><th>Price per user / month</th><th>Companies with it</th></tr></thead>
         <tbody>{p.addons.map((a) => (

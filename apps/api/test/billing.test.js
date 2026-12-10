@@ -91,12 +91,12 @@ test('new company starts on a 30-day trial with everything; per-user plans are p
   assert.equal(b.enabled, true);
   assert.equal(b.priceIncludesGst, false);
   assert.deepEqual(b.tiers.map((x) => [x.code, x.userListPaise, x.userChargePaise, x.minUsers, x.maxUsers, x.selfServe]),
-    [['starter', 29900, 35282, 5, 15, true], ['growth', 49900, 58882, 10, null, true], ['enterprise', 79900, 94282, 50, null, false]]);
+    [['starter', 29900, 35282, 1, 15, true], ['growth', 49900, 58882, 10, null, true], ['enterprise', 79900, 94282, 50, null, false]]);
   assert.deepEqual(b.tiers.find((x) => x.code === 'enterprise').cycles, ['annual']);
   assert.deepEqual(b.tiers.find((x) => x.code === 'enterprise').planned, ['Two-factor sign-in for admins'], 'not built yet, so listed as planned');
   assert.deepEqual(b.addons.map((x) => [x.code, x.userListPaise, x.userChargePaise]), [['billing', 9900, 11682], ['payslips', 9900, 11682]]);
   assert.equal(b.annualDiscountPercent, 15);
-  assert.equal(b.minBilledUsers, 5);
+  assert.equal(b.minBilledUsers, 1);
   assert.equal(b.trialDays, 30);
   assert.equal(b.status, 'trialing');
   assert.equal(b.subscribed, false);
@@ -123,7 +123,7 @@ test('subscribe: one Razorpay plan per per-user price, quantity = users, size ru
   const bad = async (json, re) => { const r = await call('/api/billing/subscribe', { token: t, json }); assert.equal(r.status, 400, JSON.stringify(json)); if (re) assert.match(r.body.error, re); };
   await bad({ tier: 'gold', users: 5 });
   await bad({ tier: 'enterprise', users: 60 }, /Enterprise/);
-  await bad({ tier: 'starter', users: 4 }, /at least 5 users/);
+  await bad({ tier: 'starter', users: 0 });
   await bad({ tier: 'starter', users: 16 }, /up to 15 users/);
   await bad({ tier: 'growth', users: 9 }, /at least 10 users/);
   await bad({ tier: 'growth', users: 10, addons: ['insights'] });

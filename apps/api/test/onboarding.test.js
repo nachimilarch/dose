@@ -52,7 +52,7 @@ test('sign-up starts in setup: no trial clock yet, admin only, 30-day trial once
   assert.equal(me.setupPending, true);
   let o = (await call('/api/onboarding', { token: admin })).body;
   assert.equal(o.inSetup, true); assert.equal(o.trialEndsAt, null); assert.equal(o.trialDays, 30);
-  assert.deepEqual(o.pricing.tiers.map((t) => [t.code, t.userListPaise, t.minUsers, t.maxUsers]), [['starter', 29900, 5, 15], ['growth', 49900, 10, null], ['enterprise', 79900, 50, null]]);
+  assert.deepEqual(o.pricing.tiers.map((t) => [t.code, t.userListPaise, t.minUsers, t.maxUsers]), [['starter', 29900, 1, 15], ['growth', 49900, 10, null], ['enterprise', 79900, 50, null]]);
   assert.deepEqual(o.pricing.addons.map((a) => [a.code, a.userListPaise]), [['billing', 9900], ['payslips', 9900]]);
   assert.equal(o.pricing.annualDiscountPercent, 15);
   assert.deepEqual(Object.fromEntries(Object.entries(o.steps).map(([k, v]) => [k, v.done])), { company: true, products: false, detailing: false, team: false, doctors: false });

@@ -12,7 +12,7 @@ export const charged = (paise) => (config.PRICE_INCLUDES_GST ? paise : Math.roun
  */
 export const TIERS = {
   starter: {
-    code: 'starter', name: 'Starter', minUsers: 5, maxUsers: 15, includes: [], selfServe: true, cycles: ['monthly', 'annual'], annualDiscount: true,
+    code: 'starter', name: 'Starter', minUsers: 1, maxUsers: 15, includes: [], selfServe: true, cycles: ['monthly', 'annual'], annualDiscount: true,
     userPaise: () => config.PRICE_STARTER_PAISE,
     features: ['Doctor calls with e-detailing and geofenced call reports', 'Attendance with GPS', 'Tour and day planning', 'Expenses and leave with manager approval'],
     planned: [],

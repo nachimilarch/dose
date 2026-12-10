@@ -355,7 +355,7 @@ function StartStep({ progress, onStarted, jump }: { progress: Progress; onStarte
             <div className="num">{rupees(t.userListPaise)}<small className="muted per">per user / month {gst}</small></div><span />
           </div>
         ))}
-        <div className="price-row total"><div><strong>After the trial</strong><span className="muted">At least {progress.pricing.minBilledUsers} users are billed. Billing and Payslips add-ons are {progress.pricing.addons.map((a) => rupees(a.userListPaise)).join(' and ')} per user / month each. Nothing to pay for {progress.trialDays} days; choose a plan in Billing whenever you're ready. Annual billing saves {progress.pricing.annualDiscountPercent}%.</span></div><span /><span /></div>
+        <div className="price-row total"><div><strong>After the trial</strong><span className="muted">{progress.pricing.minBilledUsers > 1 ? `At least ${progress.pricing.minBilledUsers} users are billed. ` : ''}Billing and Payslips add-ons are {progress.pricing.addons.map((a) => rupees(a.userListPaise)).join(' and ')} per user / month each. Nothing to pay for {progress.trialDays} days; choose a plan in Billing whenever you're ready. Annual billing saves {progress.pricing.annualDiscountPercent}%.</span></div><span /><span /></div>
       </div>
       <div className="setup-nav"><button className="btn" onClick={() => jump('doctors')}><IoArrowBack /> Back</button>
         <button className="btn accent big" disabled={busy || todo.length > 0} onClick={start}><IoRocketOutline /> {busy ? 'Starting…' : `Start my ${progress.trialDays}-day free trial`}</button></div>

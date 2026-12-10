@@ -130,7 +130,7 @@ export function BillingPage() {
   const pending = b.pendingChange;
   return (
     <>
-      <div className="page-head"><div><h1>Billing</h1><p className="muted">Priced per user per month, {b.priceIncludesGst ? 'GST included' : `plus ${b.gstPercent}% GST`}. At least {b.minBilledUsers} users are billed.</p></div></div>
+      <div className="page-head"><div><h1>Billing</h1><p className="muted">Priced per user per month, {b.priceIncludesGst ? 'GST included' : `plus ${b.gstPercent}% GST`}.{b.minBilledUsers > 1 ? ` At least ${b.minBilledUsers} users are billed.` : ''}</p></div></div>
       {!b.enabled && <div className="banner warn">Online payments are not switched on for this installation yet.</div>}
       <div className={`banner${bad ? ' warn' : ''}`} role="status">{statusLine}</div>
       {pending && <div className="banner" role="status">From your next billing date: {b.tiers.find((x) => x.code === pending.tier)?.name}, {pending.users} users{pending.addons.length ? ` + ${pending.addons.map((c) => b.addons.find((a) => a.code === c)?.name ?? c).join(' + ')}` : ''}, {inr(pending.amountPaise)} per period.</div>}

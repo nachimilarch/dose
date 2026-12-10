@@ -95,11 +95,11 @@ They create in-app notifications and send Expo push to registered devices.
 
 ## Pricing and billing (Razorpay)
 Per-user plans (since 2026-12-10, platform migration `009_user_plans.sql`). List prices per user per month, **+ 18% GST**
-(`PRICE_INCLUDES_GST=false`), with at least `MIN_BILLED_USERS` (5) users billed:
+(`PRICE_INCLUDES_GST=false`), with at least `MIN_BILLED_USERS` (default 1) users billed:
 
 | Plan | Price | Users | What it includes |
 |---|---|---|---|
-| **Starter** (`PRICE_STARTER_PAISE=29900`) | ₹299 | 5 to 15 | Doctor calls with e-detailing and geofenced reports, GPS attendance, tour and day planning, expenses and leave |
+| **Starter** (`PRICE_STARTER_PAISE=29900`) | ₹299 | 1 to 15 | Doctor calls with e-detailing and geofenced reports, GPS attendance, tour and day planning, expenses and leave |
 | **Growth** (`PRICE_GROWTH_PAISE=49900`) | ₹499 | 10+ | Starter + RCPA, campaigns, targets, secondary sales, reports and live map, compliance grades, imports, AI assistant |
 | **Enterprise** (`PRICE_ENTERPRISE_PAISE=79900`) | ₹799 | 50+ | Growth + Billing and Payslips included, priority support. Annual contract, set up by the operator. Admin two-factor sign-in is listed as *coming soon* (not built). |
 

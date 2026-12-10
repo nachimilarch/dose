@@ -20,7 +20,7 @@ const planSchema = z.object({
   cycle: z.enum(['monthly', 'annual']).default('monthly'),
 });
 const planError = 'Choose Starter or Growth and the number of users. For Enterprise (50+ users, annual), contact us.';
-/** Plan size rules: Starter is 5 to 15 users, Growth bills at least 10, every plan at least MIN_BILLED_USERS. */
+/** Plan size rules: Starter is 1 to 15 users, Growth bills at least 10, every plan at least MIN_BILLED_USERS. */
 function sizeProblem({ tier, users }) {
   const t = TIERS[tier];
   if (users < minUsersFor(tier)) return `${t.name} is billed for at least ${minUsersFor(tier)} users.`;
