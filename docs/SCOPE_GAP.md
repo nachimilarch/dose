@@ -1,7 +1,7 @@
 # Built vs. the original plan: what is done and what is left
 
 Compared against `CIPHER_SAAS_PLAN.md` (phases 0–7 and the module list in section 1) and the decisions made since
-(pharma MR teams and distributors, India + Razorpay, ₹499 per user per month (GST included), with Billing and Payslips as ₹99-per-user add-ons, core modules first, web before mobile).
+(pharma MR teams and distributors, India + Razorpay, per-user plans (Starter ₹299, Growth ₹499, Enterprise ₹799 per user per month + GST; Billing and Payslips ₹99-per-user add-ons, included in Enterprise; 30-day free trial; see README "Pricing and billing"), core modules first, web before mobile).
 Status as of every original module being built on the web (v0.7). Mobile is next.
 
 ## Phase by phase

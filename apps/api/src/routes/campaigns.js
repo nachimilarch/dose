@@ -2,10 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireRole, requireWritableSubscription } from '../middleware/auth.js';
 import { dateStr, bad, visibleIds, managesUser, todayIST } from '../lib/access.js';
+import { requireAddon } from '../middleware/addons.js';
 
 /** Campaigns: a set of doctors every field rep must cover (a launch, a drive); coverage is ticked off per rep and doctor. */
 const router = Router();
 router.use(requireAuth, requireWritableSubscription);
+router.use('/campaigns', requireAddon('insights')); // Growth feature
 
 const campSchema = z.object({
   name: z.string().trim().min(2).max(150), description: z.string().trim().max(500).optional(),

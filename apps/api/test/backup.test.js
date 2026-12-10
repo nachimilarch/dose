@@ -154,20 +154,29 @@ test('extend trial pushes the end date and reopens writes', async () => {
 
 test('operator sets add-on prices and can switch an add-on for a company', async () => {
   const list = (await call('/api/platform/addons', { token: op })).body;
-  assert.deepEqual(list.tiers.map((t) => [t.code, t.teamListPaise]), [['starter', 249900], ['growth', 399900]]);
-  assert.deepEqual(list.addons.map((a) => a.code), ['billing', 'payslips', 'insights']);
+  assert.deepEqual(list.tiers.map((t) => [t.code, t.userListPaise, t.minUsers, t.maxUsers]), [['starter', 29900, 5, 15], ['growth', 49900, 10, null], ['enterprise', 79900, 50, null]]);
+  assert.equal(list.annualDiscountPercent, 15);
+  assert.equal(list.trialDays, 30);
+  assert.deepEqual(list.addons.map((a) => [a.code, a.price_per_user_paise, a.per]), [['billing', 9900, 'user'], ['payslips', 9900, 'user'], ['insights', 0, 'company']]);
   assert.equal((await call('/api/platform/addons/billing', { token: admin, method: 'PUT', json: { pricePaise: 1 } })).status, 401);
   assert.equal((await call('/api/platform/addons/payslips', { token: op, method: 'PUT', json: { pricePaise: 14900 } })).status, 200);
   assert.equal((await call('/api/platform/addons/nope', { token: op, method: 'PUT', json: { pricePaise: 1 } })).status, 404);
   assert.equal((await call(`/api/platform/orgs/${orgA}/addons`, { token: op, method: 'POST', json: { code: 'payslips', enabled: false } })).status, 200);
   let d = (await call(`/api/platform/orgs/${orgA}`, { token: op })).body;
-  assert.deepEqual(d.addons.map((a) => [a.code, a.enabled]), [['billing', false], ['payslips', false], ['insights', true]]);
-  // Enterprise is set by the operator: everything on, plan seats, no Razorpay.
-  assert.equal((await call(`/api/platform/orgs/${orgA}/plan`, { token: op, method: 'POST', json: { tier: 'enterprise', teams: 25 } })).status, 200);
+  assert.deepEqual(d.addons.map((a) => [a.code, a.enabled]), [['billing', true], ['payslips', false], ['insights', true]]);
+  // Enterprise is set by the operator: Growth features, Billing and Payslips on, annual, list price, no Razorpay.
+  const ent = await call(`/api/platform/orgs/${orgA}/plan`, { token: op, method: 'POST', json: { tier: 'enterprise', users: 60 } });
+  assert.equal(ent.status, 200);
+  assert.equal(ent.body.amountPaise, Math.round(79900 * 12 * 1.18) * 60, 'Enterprise: annual contract at Rs 799 x 12, no annual discount');
   d = (await call(`/api/platform/orgs/${orgA}`, { token: op })).body;
-  assert.deepEqual(d.addons.map((a) => [a.code, a.enabled]), [['billing', false], ['payslips', true], ['insights', true]]);
-  assert.equal(d.subscription.seats, 225);
-  assert.equal(d.subscription.plan, 'Enterprise');
+  assert.deepEqual(d.addons.map((a) => [a.code, a.enabled]), [['billing', true], ['payslips', true], ['insights', true]]);
+  assert.deepEqual([d.subscription.seats, d.subscription.plan, d.subscription.tier, d.subscription.billing_cycle], [60, 'Enterprise', 'enterprise', 'annual']);
+  // A manual Starter drops the Growth features and any add-on not bought with it.
+  assert.equal((await call(`/api/platform/orgs/${orgA}/plan`, { token: op, method: 'POST', json: { tier: 'starter', users: 8, addons: ['payslips'] } })).status, 200);
+  d = (await call(`/api/platform/orgs/${orgA}`, { token: op })).body;
+  assert.deepEqual(d.addons.map((a) => [a.code, a.enabled]), [['billing', false], ['payslips', true], ['insights', false]]);
+  assert.equal(d.subscription.plan_addons, 'payslips');
+  assert.equal((await call(`/api/platform/orgs/${orgA}/plan`, { token: op, method: 'POST', json: { tier: 'enterprise', users: 60 } })).status, 200);
   await call('/api/platform/addons/payslips', { token: op, method: 'PUT', json: { pricePaise: 9900 } });
 });
 

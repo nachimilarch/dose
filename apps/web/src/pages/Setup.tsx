@@ -9,7 +9,7 @@ import { ImportDialog, downloadText, type ImportResult } from '../components/Imp
 type Step = 'company' | 'products' | 'detailing' | 'team' | 'doctors' | 'start';
 type Progress = {
   status: string; inSetup: boolean; seats: number; trialDays: number; trialEndsAt: number | null; ready: boolean;
-  pricing: { tiers: { code: string; name: string; features: string[]; teamListPaise: number; maxTeams: number }[]; teamReps: number; priceIncludesGst: boolean; gstPercent: number; trialSeats: number };
+  pricing: { tiers: { code: string; name: string; features: string[]; planned: string[]; userListPaise: number; minUsers: number; maxUsers: number | null }[]; addons: { code: string; name: string; userListPaise: number }[]; annualDiscountPercent: number; minBilledUsers: number; priceIncludesGst: boolean; gstPercent: number; trialSeats: number };
   steps: {
     company: { done: boolean; hasLogo: boolean }; products: { done: boolean; count: number };
     detailing: { done: boolean; productsWithSlides: number; slides: number; productsWithout: string[] };
@@ -348,14 +348,14 @@ function StartStep({ progress, onStarted, jump }: { progress: Progress; onStarte
           {todo.map(([k], i) => <span key={k}>{i ? ', ' : ''}<button className="linklike" onClick={() => jump(k)}>{STEPS.find((s) => s.id === k)!.title}</button></span>)}.</div>
       ) : <p className="lead">Everything is in place. Start your {progress.trialDays}-day free trial and your team can sign in right away.</p>}
       <div className="price-box">
-        <div className="price-row base"><div><strong>Free trial</strong><span className="muted">{progress.trialDays} days with every Growth feature, for up to {progress.pricing.trialSeats} users. No card needed.</span></div><div className="num">₹0</div><span className="tag approved">Now</span></div>
+        <div className="price-row base"><div><strong>Free trial</strong><span className="muted">{progress.trialDays} days with every feature, add-ons included, for up to {progress.pricing.trialSeats} users. No card needed.</span></div><div className="num">₹0</div><span className="tag approved">Now</span></div>
         {progress.pricing.tiers.map((t) => (
           <div className="price-row" key={t.code}>
-            <div><strong>{t.name}</strong><span className="muted">{t.features.join(' · ')}</span></div>
-            <div className="num">{rupees(t.teamListPaise)}<small className="muted per">per team / month {gst}</small></div><span />
+            <div><strong>{t.name}</strong><span className="muted">{t.maxUsers ? `${t.minUsers} to ${t.maxUsers} users` : `${t.minUsers}+ users`} · {t.features.join(' · ')}</span></div>
+            <div className="num">{rupees(t.userListPaise)}<small className="muted per">per user / month {gst}</small></div><span />
           </div>
         ))}
-        <div className="price-row total"><div><strong>After the trial</strong><span className="muted">A team is one manager and up to {progress.pricing.teamReps} reps. Nothing to pay for {progress.trialDays} days; choose a plan in Billing whenever you're ready. Annual billing gives 2 months free.</span></div><span /><span /></div>
+        <div className="price-row total"><div><strong>After the trial</strong><span className="muted">At least {progress.pricing.minBilledUsers} users are billed. Billing and Payslips add-ons are {progress.pricing.addons.map((a) => rupees(a.userListPaise)).join(' and ')} per user / month each. Nothing to pay for {progress.trialDays} days; choose a plan in Billing whenever you're ready. Annual billing saves {progress.pricing.annualDiscountPercent}%.</span></div><span /><span /></div>
       </div>
       <div className="setup-nav"><button className="btn" onClick={() => jump('doctors')}><IoArrowBack /> Back</button>
         <button className="btn accent big" disabled={busy || todo.length > 0} onClick={start}><IoRocketOutline /> {busy ? 'Starting…' : `Start my ${progress.trialDays}-day free trial`}</button></div>

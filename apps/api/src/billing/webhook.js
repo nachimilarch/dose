@@ -2,7 +2,7 @@ import { platform } from '../db/platform.js';
 import { config } from '../config.js';
 import { clearSubscriptionCache } from '../middleware/auth.js';
 import { nextInvoiceNumber } from './invoices.js';
-import { splitGst, describePlan } from './pricing.js';
+import { splitGst, describePlan, parseAddons } from './pricing.js';
 import { applyPendingIfDue } from './subscription.js';
 
 const fromUnix = (s) => (s ? new Date(s * 1000) : null);
@@ -15,17 +15,18 @@ async function findSubscription(entity) {
 async function setState(orgId, entity, fields, rzStatus = entity.status) {
   const sets = ['rz_status = ?'];
   const vals = [rzStatus];
-  // Seats (the user limit) come from the team plan, not from Razorpay's quantity, which is always 1.
+  // Seats (the user limit) come from our plan record, applied when a plan change takes effect, not straight from Razorpay.
   if (entity.current_end) { sets.push('current_period_end = ?'); vals.push(fromUnix(entity.current_end)); }
   if (entity.plan_id) {
     // A plan switch scheduled for the cycle end shows up here: keep the per-period charge in step.
     const [[plan]] = await platform.query('SELECT unit_paise FROM razorpay_plans WHERE plan_id = ?', [entity.plan_id]);
-    if (plan) { sets.push('unit_paise = ?'); vals.push(plan.unit_paise); }
+    // Razorpay plans are per user; the quantity is the number of billed users (1 on the older team plans).
+    if (plan) { sets.push('unit_paise = ?'); vals.push(plan.unit_paise * (Number(entity.quantity) || 1)); }
   }
   for (const [k, v] of Object.entries(fields)) { sets.push(`${k} = ?`); vals.push(v); }
   await platform.query(`UPDATE subscriptions SET ${sets.join(', ')} WHERE org_id = ?`, [...vals, orgId]);
   // A new subscription, or a smaller plan scheduled for the cycle end, takes effect when Razorpay reports its plan.
-  await applyPendingIfDue(orgId, entity.plan_id);
+  await applyPendingIfDue(orgId, entity.plan_id, entity.quantity);
 }
 
 async function recordPayment(orgId, sub, pay) {
@@ -36,14 +37,14 @@ async function recordPayment(orgId, sub, pay) {
     if (!dup) {
       const paidAt = fromUnix(pay.created_at) || new Date();
       const { base, gst } = splitGst(pay.amount);
-      const [[cur]] = await conn.query('SELECT tier, teams, extra_reps, billing_cycle FROM subscriptions WHERE org_id = ?', [orgId]);
-      const description = describePlan({ tier: cur?.tier, teams: cur?.teams, extraReps: cur?.extra_reps, cycle: cur?.billing_cycle });
+      const [[cur]] = await conn.query('SELECT tier, seats, plan_addons, billing_cycle FROM subscriptions WHERE org_id = ?', [orgId]);
+      const description = describePlan({ tier: cur?.tier, users: cur?.seats, addons: parseAddons(cur?.plan_addons), cycle: cur?.billing_cycle });
       await conn.query(
         `INSERT INTO payments (org_id, razorpay_payment_id, razorpay_subscription_id, razorpay_invoice_id, invoice_number,
            amount_paise, base_paise, gst_paise, gst_percent, currency, seats, flat_paise, description, period_start, period_end, paid_at)
          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         [orgId, pay.id, sub.id, pay.invoice_id || null, await nextInvoiceNumber(conn, paidAt), pay.amount, base, gst,
-         config.GST_PERCENT, pay.currency || 'INR', cur?.teams || 1, 0, description, fromUnix(sub.current_start), fromUnix(sub.current_end), paidAt]
+         config.GST_PERCENT, pay.currency || 'INR', cur?.seats || Number(sub.quantity) || 1, 0, description, fromUnix(sub.current_start), fromUnix(sub.current_end), paidAt]
       );
     }
     await conn.commit();

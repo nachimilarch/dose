@@ -18,7 +18,7 @@ import { SetupPending } from './Setup';
 
 type Progress = {
   status: string; inSetup: boolean; seats: number; trialDays: number; ready: boolean;
-  pricing: { tiers: { code: string; name: string; features: string[]; teamListPaise: number; maxTeams: number }[]; teamReps: number; priceIncludesGst: boolean; trialSeats: number };
+  pricing: { tiers: { code: string; name: string; features: string[]; planned: string[]; userListPaise: number; minUsers: number; maxUsers: number | null }[]; addons: { code: string; name: string; userListPaise: number }[]; annualDiscountPercent: number; minBilledUsers: number; priceIncludesGst: boolean; gstPercent: number; trialSeats: number };
   steps: {
     company: { done: boolean; hasLogo: boolean }; products: { done: boolean; count: number };
     detailing: { done: boolean; productsWithSlides: number; slides: number; productsWithout: string[] };
@@ -320,10 +320,10 @@ export function Onboard() {
       next();
     };
     await ask([
-      <>Your free trial includes <strong>everything</strong>, so you can try it all. After the trial you pick a plan, priced per team: one manager and up to {p?.pricing.teamReps ?? 8} reps.</>,
+      <>Your free trial includes <strong>everything</strong>, add-ons too, so you can try it all. After the trial you pick a plan, priced per user per month.</>,
       <div className="ob-card">
-        {tiers.map((t) => <p key={t.code}><strong>{t.name}</strong> · {rupees(t.teamListPaise)} per team / month {gst}<br /><span className="muted">{t.features.join(' · ')}</span></p>)}
-        <p className="muted">More than 20 teams? Enterprise pricing is custom: contact us.</p>
+        {tiers.map((t) => <p key={t.code}><strong>{t.name}</strong> · {rupees(t.userListPaise)} per user / month {gst} · (t.maxUsers ? `${t.minUsers} to ${t.maxUsers} users` : `${t.minUsers}+ users`)<br /><span className="muted">{t.features.join(' · ')}{t.planned?.length ? ` · coming soon: ${t.planned.join(', ')}` : ''}</span></p>)}
+        <p className="muted">Add-ons on Starter and Growth: {(p?.pricing.addons ?? []).map((a) => `${a.name} ${rupees(a.userListPaise)}`).join(', ')} per user / month (included in Enterprise). Annual billing saves {p?.pricing.annualDiscountPercent ?? 15}%.</p>
       </div>,
     ], { chips: [{ label: 'Sounds good', primary: true, onPick: save }] });
   }
@@ -532,7 +532,7 @@ export function Onboard() {
           <li><IoCheckmarkCircle /> {s.doctors.count} doctor{s.doctors.count === 1 ? '' : 's'}, {s.doctors.assigned} assigned</li>
           <li><IoCheckmarkCircle /> Free trial with every feature, for up to {p.pricing.trialSeats} users</li>
         </ul>
-        <p className="ob-price">After the trial: from <strong>{rupees(Math.min(...p.pricing.tiers.map((t) => t.teamListPaise)))}</strong> per team per month{p.pricing.priceIncludesGst ? ', GST included' : ' + GST'}.</p>
+        <p className="ob-price">After the trial: from <strong>{rupees(Math.min(...p.pricing.tiers.map((t) => t.userListPaise)))}</strong> per user per month{p.pricing.priceIncludesGst ? ', GST included' : ' + GST'}.</p>
       </div>,
       <>Nothing to pay for {p.trialDays} days, and no card needed. Ready to start?</>,
     ], {

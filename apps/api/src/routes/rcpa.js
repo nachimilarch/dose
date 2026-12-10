@@ -2,10 +2,12 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireWritableSubscription } from '../middleware/auth.js';
 import { todayIST, monthStr, dateStr, bad, scope, inClause, visibleIds } from '../lib/access.js';
+import { requireAddon } from '../middleware/addons.js';
 
 /** RCPA (retail chemist prescription audit): per doctor + chemist + product, own vs competitor prescriptions. */
 const router = Router();
 router.use(requireAuth, requireWritableSubscription);
+router.use('/rcpa', requireAddon('insights')); // Growth feature
 
 // Doctors planned for today (or ?date=), each with linked chemists and whether an RCPA was already filed.
 router.get('/rcpa/today-plan', async (req, res) => {

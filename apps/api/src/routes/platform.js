@@ -10,7 +10,7 @@ import { config } from '../config.js';
 import { platform } from '../db/platform.js';
 import { invalidateTenant } from '../db/tenants.js';
 import { clearSubscriptionCache } from '../middleware/auth.js';
-import { clearAddonCache, listTiers } from '../billing/pricing.js';
+import { clearAddonCache, clearPriceCache, listTiers, TIER_CODES, PAID_ADDONS, periodChargePaise, addonPrices, describePlan } from '../billing/pricing.js';
 import { applyPlan } from '../billing/subscription.js';
 import { createBackup, restoreBackup, backupDir } from '../backup/backup.js';
 
@@ -99,7 +99,7 @@ async function orgOr404(req, res) {
 
 router.get('/platform/orgs/:id', asyncH(async (req, res) => {
   const o = await orgOr404(req, res); if (!o) return;
-  const [[sub]] = await platform.query('SELECT s.status, s.seats, s.unit_paise, s.trial_ends_at, s.current_period_end, s.grace_ends_at, s.razorpay_subscription_id, p.name AS plan FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.org_id = ?', [o.id]);
+  const [[sub]] = await platform.query('SELECT s.status, s.tier, s.plan_addons, s.billing_cycle, s.seats, s.unit_paise, s.trial_ends_at, s.current_period_end, s.grace_ends_at, s.razorpay_subscription_id, p.name AS plan FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.org_id = ?', [o.id]);
   const [users] = await platform.query('SELECT username, email, email_verified_at FROM user_directory WHERE org_id = ? ORDER BY username', [o.id]);
   const [backups] = await platform.query('SELECT id, kind, file_name, bytes, status, error, created_at FROM backups WHERE org_id = ? ORDER BY created_at DESC, id DESC LIMIT 30', [o.id]);
   const [log] = await platform.query('SELECT admin_email, action, detail, created_at FROM platform_audit WHERE org_id = ? ORDER BY id DESC LIMIT 30', [o.id]);
@@ -132,7 +132,7 @@ router.get('/platform/addons', asyncH(async (req, res) => {
     `SELECT a.code, a.name, a.description, a.price_per_user_paise, a.per, a.is_active,
             (SELECT COUNT(*) FROM org_addons oa JOIN organizations o ON o.id = oa.org_id WHERE oa.addon_code = a.code AND o.status = 'active') AS companies
        FROM addons a ORDER BY a.sort_order`);
-  res.json({ tiers: listTiers(), teamReps: config.TEAM_REPS, priceIncludesGst: config.PRICE_INCLUDES_GST, addons: rows.map((r) => ({ ...r, is_active: !!r.is_active, companies: Number(r.companies) })) });
+  res.json({ tiers: await listTiers(), annualDiscountPercent: config.ANNUAL_DISCOUNT_PERCENT, minBilledUsers: config.MIN_BILLED_USERS, trialDays: config.TRIAL_DAYS, priceIncludesGst: config.PRICE_INCLUDES_GST, addons: rows.map((r) => ({ ...r, is_active: !!r.is_active, companies: Number(r.companies) })) });
 }));
 
 router.put('/platform/addons/:code', asyncH(async (req, res) => {
@@ -140,7 +140,7 @@ router.put('/platform/addons/:code', asyncH(async (req, res) => {
   if (!b.success) return res.status(400).json({ error: 'Enter a price in paise' });
   const [r] = await platform.query('UPDATE addons SET price_per_user_paise = ?, is_active = COALESCE(?, is_active) WHERE code = ?', [b.data.pricePaise, b.data.isActive ?? null, req.params.code]);
   if (!r.affectedRows) return res.status(404).json({ error: 'No such add-on' });
-  clearAddonCache();
+  clearAddonCache(); clearPriceCache();
   await audit(req, null, 'addon.price', `${req.params.code} = ${b.data.pricePaise}`);
   res.json({ ok: true });
 }));
@@ -158,16 +158,23 @@ router.post('/platform/orgs/:id/addons', asyncH(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// Set a company's plan by hand: Enterprise (custom price, billed outside Razorpay) or a comp/manual Starter or Growth.
+// Set a company's plan by hand: Enterprise (annual contract, billed outside Razorpay) or a comp/manual Starter or Growth.
+// The plan's size rules are not enforced here, so an operator can agree exceptions; the price shown is the list price.
 router.post('/platform/orgs/:id/plan', asyncH(async (req, res) => {
   const o = await orgOr404(req, res); if (!o) return;
-  const b = z.object({ tier: z.enum(['starter', 'growth', 'enterprise']), teams: z.number().int().min(1).max(1000), extraReps: z.number().int().min(0).max(10000).default(0), active: z.boolean().default(true) }).safeParse(req.body);
-  if (!b.success) return res.status(400).json({ error: 'Choose a plan and the number of teams' });
-  await applyPlan(o.id, { tier: b.data.tier, teams: b.data.teams, extraReps: b.data.extraReps, cycle: 'monthly', amountPaise: null });
-  if (b.data.active) await platform.query("UPDATE subscriptions SET status = 'active', grace_ends_at = NULL WHERE org_id = ?", [o.id]);
+  const b = z.object({
+    tier: z.enum(TIER_CODES), users: z.number().int().min(1).max(100000),
+    addons: z.array(z.enum(PAID_ADDONS)).default([]), cycle: z.enum(['monthly', 'annual']).optional(), active: z.boolean().default(true),
+  }).safeParse(req.body);
+  if (!b.success) return res.status(400).json({ error: 'Choose a plan and the number of users' });
+  const { tier, users, addons, active } = b.data;
+  const cycle = b.data.cycle ?? (tier === 'enterprise' ? 'annual' : 'monthly');
+  const amountPaise = periodChargePaise(tier, users, addons, cycle, await addonPrices());
+  await applyPlan(o.id, { tier, users, addons, cycle, amountPaise });
+  if (active) await platform.query("UPDATE subscriptions SET status = 'active', grace_ends_at = NULL WHERE org_id = ?", [o.id]);
   clearSubscriptionCache();
-  await audit(req, o.id, 'plan.set', `${b.data.tier}, ${b.data.teams} teams + ${b.data.extraReps} reps (operator)`);
-  res.json({ ok: true });
+  await audit(req, o.id, 'plan.set', `${describePlan({ tier, users, addons, cycle })} (operator)`);
+  res.json({ ok: true, amountPaise });
 }));
 
 router.post('/platform/orgs/:id/extend-trial', asyncH(async (req, res) => {

@@ -4,7 +4,7 @@ import { requireAuth, requireRole, clearSubscriptionCache } from '../middleware/
 import { platform } from '../db/platform.js';
 import { config } from '../config.js';
 import { razorpay, RazorpayError, verifyCheckoutSignature, verifyWebhookSignature } from '../billing/razorpay.js';
-import { billingEnabled, listTiers, TIERS, TIER_CODES, seatsFor, periodChargePaise, describePlan, razorpayPlanFor } from '../billing/pricing.js';
+import { billingEnabled, listTiers, listPaidAddons, TIERS, SELF_SERVE_TIERS, PAID_ADDONS, minUsersFor, addonPrices, userPeriodChargePaise, describePlan, razorpayPlanFor, parseAddons } from '../billing/pricing.js';
 import { applyPlan, readPending } from '../billing/subscription.js';
 import { handleRazorpayEvent } from '../billing/webhook.js';
 import { renderInvoiceHtml } from '../billing/invoices.js';
@@ -14,20 +14,25 @@ const router = Router();
 const admin = [requireAuth, requireRole('admin')];
 
 const planSchema = z.object({
-  tier: z.enum(TIER_CODES),
-  teams: z.number().int().min(1).max(config.MAX_TEAMS),
-  extraReps: z.number().int().min(0).max(config.MAX_SEATS).default(0),
+  tier: z.enum(SELF_SERVE_TIERS),
+  users: z.number().int().min(1).max(config.MAX_SEATS),
+  addons: z.array(z.enum(PAID_ADDONS)).max(PAID_ADDONS.length).default([]),
   cycle: z.enum(['monthly', 'annual']).default('monthly'),
 });
-const planError = 'Choose Starter (1 to 3 teams) or Growth (up to 20 teams). For more than 20 teams, contact us for Enterprise.';
-const overCap = (d) => (d.teams > TIERS[d.tier].maxTeams
-  ? (d.tier === 'starter' ? 'Starter is for up to 3 teams. Choose Growth for more.' : 'Growth is for up to 20 teams. For more, contact us for Enterprise.') : null);
-const tooFew = (users, seats) => `You have ${users} active users and this plan allows ${seats}. Add a team or extra reps, or deactivate some users first.`;
+const planError = 'Choose Starter or Growth and the number of users. For Enterprise (50+ users, annual), contact us.';
+/** Plan size rules: Starter is 5 to 15 users, Growth bills at least 10, every plan at least MIN_BILLED_USERS. */
+function sizeProblem({ tier, users }) {
+  const t = TIERS[tier];
+  if (users < minUsersFor(tier)) return `${t.name} is billed for at least ${minUsersFor(tier)} users.`;
+  if (t.maxUsers && users > t.maxUsers) return `${t.name} is for up to ${t.maxUsers} users. Choose Growth for more.`;
+  return null;
+}
+const tooFew = (active, users) => `You have ${active} active users and this plan allows ${users}. Add users to the plan, or deactivate some users first.`;
 const notConfigured = (res) => res.status(503).json({ error: 'Online payments are not switched on for this installation yet.' });
 
 async function loadSub(orgId) {
   const [[s]] = await platform.query(
-    `SELECT status, rz_status, seats, unit_paise, tier, teams, extra_reps, billing_cycle, pending_change, razorpay_subscription_id, cancel_at_period_end,
+    `SELECT status, rz_status, seats, unit_paise, tier, plan_addons, billing_cycle, pending_change, razorpay_subscription_id, cancel_at_period_end,
             UNIX_TIMESTAMP(trial_ends_at) * 1000 AS trial_ms,
             UNIX_TIMESTAMP(current_period_end) * 1000 AS period_ms,
             UNIX_TIMESTAMP(grace_ends_at) * 1000 AS grace_ms
@@ -52,15 +57,17 @@ router.get('/billing', ...admin, async (req, res) => {
   res.json({
     enabled: billingEnabled(),
     keyId: billingEnabled() ? config.RAZORPAY_KEY_ID : null,
-    tiers: listTiers(),
-    teamReps: config.TEAM_REPS,
-    annualMonthsCharged: config.ANNUAL_MONTHS_CHARGED,
+    tiers: await listTiers(),
+    addons: await listPaidAddons(),
+    annualDiscountPercent: config.ANNUAL_DISCOUNT_PERCENT,
+    minBilledUsers: config.MIN_BILLED_USERS,
+    trialDays: config.TRIAL_DAYS,
     launchOffer: Boolean(config.RAZORPAY_LAUNCH_OFFER_ID),
     priceIncludesGst: config.PRICE_INCLUDES_GST,
     gstPercent: config.GST_PERCENT,
-    tier: s.tier, teams: s.teams, extraReps: s.extra_reps ?? 0, cycle: s.billing_cycle || 'monthly',
-    periodChargePaise: s.unit_paise ?? null,   // what each billing period charges, GST included, when subscribed
-    pendingChange: pending ? { tier: pending.tier, teams: pending.teams, extraReps: pending.extraReps, amountPaise: pending.amountPaise } : null,
+    tier: s.tier, planAddons: parseAddons(s.plan_addons), cycle: s.billing_cycle || 'monthly',
+    periodChargePaise: s.unit_paise ?? null,   // what each billing period charges in total, GST included, when subscribed
+    pendingChange: pending ? { tier: pending.tier, users: pending.users, addons: pending.addons ?? [], amountPaise: pending.amountPaise } : null,
     status: s.status,
     subscribed: isSubscribed(s),
     seats: s.seats,
@@ -73,29 +80,38 @@ router.get('/billing', ...admin, async (req, res) => {
   });
 });
 
+/** Validates a plan request against the company. Returns { plan } or { status, error }. */
+async function checkPlan(req, body) {
+  const parsed = planSchema.safeParse(body);
+  if (!parsed.success) return { status: 400, error: planError };
+  const d = { ...parsed.data, addons: [...new Set(parsed.data.addons)].sort() };
+  const size = sizeProblem(d);
+  if (size) return { status: 400, error: size };
+  const active = await activeUsers(req.db);
+  if (d.users < active) return { status: 400, error: tooFew(active, d.users) };
+  const unit = userPeriodChargePaise(d.tier, d.addons, d.cycle, await addonPrices());
+  return { plan: { ...d, unitPaise: unit, amountPaise: unit * d.users } };
+}
+
 // Step 1 of paying: create the Razorpay subscription and hand the id to the browser's checkout.
 router.post('/billing/subscribe', ...admin, async (req, res) => {
   if (!billingEnabled()) return notConfigured(res);
-  const body = planSchema.safeParse(req.body);
-  if (!body.success) return res.status(400).json({ error: planError });
-  const { tier, teams, extraReps, cycle } = body.data;
-  if (overCap(body.data)) return res.status(400).json({ error: overCap(body.data) });
-  const users = await activeUsers(req.db);
-  if (seatsFor(teams, extraReps) < users) return res.status(400).json({ error: tooFew(users, seatsFor(teams, extraReps)) });
+  const c = await checkPlan(req, req.body);
+  if (c.error) return res.status(c.status).json({ error: c.error });
+  const { tier, users, addons, cycle, unitPaise, amountPaise } = c.plan;
 
   const s = await loadSub(req.org.id);
   if (s.status === 'setup') return res.status(409).json({ error: 'Finish setting up your company first. Your free trial starts then, and you can subscribe any time.' });
   if (isSubscribed(s) && s.status !== 'expired' && s.status !== 'canceled') return res.status(409).json({ error: 'You already have a subscription. Use "Change plan" instead.' });
 
-  const amountPaise = periodChargePaise(tier, teams, extraReps, cycle);
   let planId;
-  try { planId = await razorpayPlanFor(amountPaise, cycle); } catch (e) { return res.status(e.status === 502 ? 502 : 400).json({ error: e.message }); }
+  try { planId = await razorpayPlanFor(unitPaise, cycle); } catch (e) { return res.status(e.status === 502 ? 502 : 400).json({ error: e.message }); }
   const payload = {
     plan_id: planId,
     total_count: cycle === 'annual' ? 10 : 120,
-    quantity: 1,
+    quantity: users,
     customer_notify: true,
-    notes: { org_id: String(req.org.id), org_slug: req.org.slug, tier, teams: String(teams), extra_reps: String(extraReps), cycle },
+    notes: { org_id: String(req.org.id), org_slug: req.org.slug, tier, users: String(users), addons: addons.join(',') || 'none', cycle },
   };
   // Launch offer (a Razorpay offer, e.g. 20% off the first 3 months) applies to monthly plans only.
   if (cycle === 'monthly' && config.RAZORPAY_LAUNCH_OFFER_ID) payload.offer_id = config.RAZORPAY_LAUNCH_OFFER_ID;
@@ -105,9 +121,9 @@ router.post('/billing/subscribe', ...admin, async (req, res) => {
   let sub;
   try { sub = await razorpay.createSubscription(payload); } catch (e) { return res.status(e.status === 502 ? 502 : 400).json({ error: e.message }); }
   // The plan takes effect once the customer authorises payment (checkout verified, or the webhook says so).
-  const pending = { tier, teams, extraReps, cycle, amountPaise, planId, first: true };
+  const pending = { tier, users, addons, cycle, amountPaise, planId, first: true };
   await platform.query('UPDATE subscriptions SET razorpay_subscription_id = ?, rz_status = ?, pending_change = ? WHERE org_id = ?', [sub.id, sub.status || 'created', JSON.stringify(pending), req.org.id]);
-  res.json({ subscriptionId: sub.id, keyId: config.RAZORPAY_KEY_ID, plan: describePlan(body.data), amountPaise, startsAt: payload.start_at ? payload.start_at * 1000 : null, name: req.org.name });
+  res.json({ subscriptionId: sub.id, keyId: config.RAZORPAY_KEY_ID, plan: describePlan(c.plan), amountPaise, startsAt: payload.start_at ? payload.start_at * 1000 : null, name: req.org.name });
 });
 
 // Step 2: browser tells us checkout finished. The signed webhook is the source of truth; this just gives instant feedback.
@@ -124,33 +140,31 @@ router.post('/billing/verify', ...admin, async (req, res) => {
   res.json({ ok: true, message: 'Payment received. Your subscription will show as active in a moment.' });
 });
 
-// Change plan, teams or extra reps. More applies now; less applies at the end of the paid cycle.
+// Change plan, users or add-ons. More applies now; less applies at the end of the paid cycle.
 // Switching between monthly and annual is not done here (Razorpay cannot change a subscription's billing period).
 router.post('/billing/plan', ...admin, async (req, res) => {
   if (!billingEnabled()) return notConfigured(res);
   const s = await loadSub(req.org.id);
   if (!isSubscribed(s) || !s.tier) return res.status(409).json({ error: 'Subscribe first, then you can change your plan.' });
   if (s.tier === 'enterprise') return res.status(409).json({ error: 'Enterprise plans are changed by our team. Contact us.' });
-  const body = planSchema.safeParse({ ...req.body, cycle: s.billing_cycle });
-  if (!body.success) return res.status(400).json({ error: planError });
-  const { tier, teams, extraReps, cycle } = body.data;
-  if (overCap(body.data)) return res.status(400).json({ error: overCap(body.data) });
-  const users = await activeUsers(req.db);
-  if (seatsFor(teams, extraReps) < users) return res.status(400).json({ error: tooFew(users, seatsFor(teams, extraReps)) });
-  if (tier === s.tier && teams === s.teams && extraReps === (s.extra_reps ?? 0)) return res.json({ ok: true, effective: 'now' });
+  const c = await checkPlan(req, { ...req.body, cycle: s.billing_cycle });
+  if (c.error) return res.status(c.status).json({ error: c.error });
+  const { tier, users, addons, cycle, unitPaise, amountPaise } = c.plan;
+  const current = parseAddons(s.plan_addons);
+  if (tier === s.tier && users === s.seats && addons.join(',') === current.join(',') && amountPaise === s.unit_paise) return res.json({ ok: true, effective: 'now' });
 
-  const amountPaise = periodChargePaise(tier, teams, extraReps, cycle);
-  const more = amountPaise > (s.unit_paise ?? 0) || seatsFor(teams, extraReps) > s.seats || (tier === 'growth' && s.tier !== 'growth');
-  const when = more || s.rz_status === 'authenticated' ? 'now' : 'cycle_end';
+  const rank = { starter: 0, growth: 1, enterprise: 2 };
+  const losesSomething = rank[tier] < rank[s.tier] || users < s.seats || current.some((a) => !addons.includes(a));
+  const when = !losesSomething || s.rz_status === 'authenticated' ? 'now' : 'cycle_end';
   let planId;
   try {
-    planId = await razorpayPlanFor(amountPaise, cycle);
-    await razorpay.updateSubscription(s.razorpay_subscription_id, { plan_id: planId, quantity: 1, schedule_change_at: when });
+    planId = await razorpayPlanFor(unitPaise, cycle);
+    await razorpay.updateSubscription(s.razorpay_subscription_id, { plan_id: planId, quantity: users, schedule_change_at: when });
   } catch (e) {
     const upi = /upi|emandate/i.test(e.message);
     return res.status(409).json({ error: upi ? 'Your payment method (UPI or eMandate) cannot change the plan automatically. Contact support and we will switch you over.' : e.message });
   }
-  const next = { tier, teams, extraReps, cycle, amountPaise, planId };
+  const next = { tier, users, addons, cycle, amountPaise, planId };
   if (when === 'now') await applyPlan(req.org.id, next);
   else await platform.query('UPDATE subscriptions SET pending_change = ? WHERE org_id = ?', [JSON.stringify(next), req.org.id]);
   await platform.query('INSERT INTO platform_audit (org_id, action, detail) VALUES (?, ?, ?)', [req.org.id, 'plan.change', `${describePlan(next)} (${when}) by ${req.user.username}`]);

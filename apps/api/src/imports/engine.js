@@ -3,6 +3,7 @@ import { parse } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { requireRole } from '../middleware/auth.js';
+import { requireAddon } from '../middleware/addons.js';
 
 /** Shared helpers for row schemas. */
 export const optText = (max) => z.string().trim().max(max).nullish().transform((v) => v || null);
@@ -66,11 +67,12 @@ const headerMap = (headers, aliases) => {
  */
 export function registerImporter(router, spec) {
   const maxRows = spec.maxRows ?? 5000;
-  router.get(`/${spec.path}/import/template`, requireRole('admin'), (req, res) => {
+  router.get(`/${spec.path}/import/template`, requireRole('admin'), requireAddon('insights'), (req, res) => {
     res.type('text/csv').attachment(spec.templateName).send(spec.templateCsv);
   });
 
-  router.post(`/${spec.path}/import`, requireRole('admin'), upload.single('file'), async (req, res) => {
+  router.post(`/${spec.path}/import`, requireRole('admin'), requireAddon('insights'), // Growth feature (setup and the trial have it)
+    upload.single('file'), async (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'Attach a .csv or .xlsx file in the "file" field' });
     const commit = req.query.mode === 'commit';
     let rows;

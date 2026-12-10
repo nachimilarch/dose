@@ -120,8 +120,8 @@ export async function provisionOrganization({ name, slug, adminName, adminUserna
         : 'INSERT INTO subscriptions (org_id, plan_id, status, seats, trial_ends_at, setup_completed_at) VALUES (?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? DAY), NOW())',
       setup ? [orgId, trial.id, 'setup', config.TRIAL_SEATS] : [orgId, trial.id, 'trialing', config.TRIAL_SEATS, config.TRIAL_DAYS]
     );
-    // Setup and the free trial include every Growth feature (Payslips, Advanced dashboards).
-    await platform.query("INSERT IGNORE INTO org_addons (org_id, addon_code) SELECT ?, code FROM addons WHERE code IN ('payslips', 'insights')", [orgId]);
+    // Setup and the free trial include every feature: Growth features plus the Billing and Payslips add-ons.
+    await platform.query("INSERT IGNORE INTO org_addons (org_id, addon_code) SELECT ?, code FROM addons WHERE code IN ('billing', 'payslips', 'insights')", [orgId]);
     await platform.query(
       "UPDATE organizations SET status = 'active', db_name = ?, db_user = ?, db_pass_enc = ?, schema_version = ? WHERE id = ?",
       [dbName, dbUser, encrypt(dbPass), version, orgId]

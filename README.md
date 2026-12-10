@@ -94,28 +94,42 @@ They create in-app notifications and send Expo push to registered devices.
 **Printing:** invoices, notes and payslips open as a print-ready page; use the browser's Print, then Save as PDF.
 
 ## Pricing and billing (Razorpay)
-- **DOSE core: ₹499 per user per month, GST included** (`PRICE_PER_USER_PAISE=49900`, `PRICE_INCLUDES_GST=true`).
-  Doctor calls with detailing and geofenced reporting, planning, attendance and GPS, RCPA, targets, secondary sales,
-  expenses, leave, team, reports, notifications and the assistant.
-- **Paid add-ons, ₹99 each** (prices and unit set in the operator console under **Pricing**):
-  - **Billing** (₹99 per company per month, flat): invoices, credit/debit notes, purchases, batch stock, customer payments, outstanding, sales and GST reports.
-  - **Payslips** (₹99 per employee per month): salary set-up, payslips, adjustments, ex-station allowances (`HR & payroll`, `My payslips`).
-  A company admin switches add-ons on and off from **Billing**. Off means hidden (API answers 403 `ADDON_REQUIRED`); data is kept.
-  New companies start with both off; companies that existed before add-ons keep both on.
+Per-user plans (since 2026-12-10, platform migration `009_user_plans.sql`). List prices per user per month, **+ 18% GST**
+(`PRICE_INCLUDES_GST=false`), with at least `MIN_BILLED_USERS` (5) users billed:
+
+| Plan | Price | Users | What it includes |
+|---|---|---|---|
+| **Starter** (`PRICE_STARTER_PAISE=29900`) | ₹299 | 5 to 15 | Doctor calls with e-detailing and geofenced reports, GPS attendance, tour and day planning, expenses and leave |
+| **Growth** (`PRICE_GROWTH_PAISE=49900`) | ₹499 | 10+ | Starter + RCPA, campaigns, targets, secondary sales, reports and live map, compliance grades, imports, AI assistant |
+| **Enterprise** (`PRICE_ENTERPRISE_PAISE=79900`) | ₹799 | 50+ | Growth + Billing and Payslips included, priority support. Annual contract, set up by the operator. Admin two-factor sign-in is listed as *coming soon* (not built). |
+
+- **Add-ons, ₹99 per user per month each** on Starter and Growth (prices edited in the operator console under **Pricing**):
+  **Billing** (invoices, notes, purchases, batch stock, customer payments, outstanding, sales and GST reports) and
+  **Payslips** (salary set-up, payslips, adjustments, ex-station allowances). Both included in Enterprise.
+- **Annual billing:** `ANNUAL_DISCOUNT_PERCENT` (15) off twelve months on Starter and Growth, rounded to the rupee per user.
+  Enterprise is annual at its list price.
+- **Feature switches** live in `org_addons`: `insights` = every Growth feature, plus `billing` and `payslips`. A missing switch
+  makes the API answer 403 `ADDON_REQUIRED` and the web app shows an upgrade card; data is kept. Plan definitions are in
+  `apps/api/src/billing/pricing.js` (`TIERS`).
 - **Sign-up and trial:** a company registers at the marketing site (`/`), then an admin completes one setup flow (company, products,
-  detailing images, team, doctor lists, add-ons). Only when it is finished does the **30-day free trial** start (`POST /api/onboarding/complete`);
-  until then the team sees a setup-pending screen. Per-company Billing rides on the Razorpay subscription as a monthly add-on item.
+  detailing images, team, doctor lists). Only when it is finished does the **30-day free trial** (`TRIAL_DAYS=30`, up to
+  `TRIAL_SEATS` users) start (`POST /api/onboarding/complete`). Setup and the trial have every feature, add-ons included.
+- **Existing companies** (migration 009): team-plan companies (Starter or Growth) and older paying companies move to **Growth** with
+  the same user limit and keep the add-ons they use; their Razorpay charge does not change until they change plan.
+  Enterprise companies get Billing and Payslips. Companies in setup or trial stay there.
 
 Admins subscribe from **Billing** in the web app. Razorpay plans are fixed-price, so the API creates one plan per
-per-user amount (₹499, ₹598) the first time it is needed and remembers it (`razorpay_plans`). The
-subscription `quantity` is the seat count, and the first charge starts when the free trial ends.
-Seat changes and adding an add-on apply now; fewer seats and removing an add-on change the price from the next cycle.
+per-user amount and period (for example ₹352.82 monthly = ₹299 + GST) the first time it is needed and remembers it
+(`razorpay_plans`). The subscription `quantity` is the number of billed users, and the first charge starts when the free
+trial ends. `node scripts/create-razorpay-plan.js` prints the whole mapping (read-only). More users, a bigger plan or a new
+add-on apply now; fewer users, a smaller plan or removing an add-on apply from the next cycle. Monthly and annual cannot be
+switched on a live subscription (Razorpay limitation).
 Every charge writes a payment row with a gap-free GST invoice number (`CIP/26-27/000001`). A lapsed plan makes the
 company read-only (HTTP 402 on writes, data stays readable) after `GRACE_DAYS`; Billing stays reachable so it can renew.
 
 Go-live checklist:
-1. Create a Razorpay account, put `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` in the env. (`RAZORPAY_PLAN_ID` is optional now:
-   if set, it must be a ₹499 monthly plan; otherwise the plan is created automatically.)
+1. Create a Razorpay account, put `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` in the env. (`RAZORPAY_PLAN_ID` is no longer used:
+   plans are created automatically per price.)
 2. In Razorpay Dashboard add a webhook to `https://<your-host>/api/webhooks/razorpay` with events
    `subscription.authenticated|activated|charged|pending|halted|cancelled|completed|paused|resumed`; set its secret as `RAZORPAY_WEBHOOK_SECRET`.
 3. Set `SELLER_NAME`, `SELLER_GSTIN`, `SELLER_ADDRESS`.

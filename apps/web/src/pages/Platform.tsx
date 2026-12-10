@@ -110,7 +110,7 @@ function Companies() {
 
 type Detail = {
   org: { id: number; slug: string; name: string; status: string; created_at: string };
-  subscription: { status: string; seats: number; unit_paise: number | null; trial_ends_at: string | null; current_period_end: string | null; plan: string } | null;
+  subscription: { status: string; tier: string | null; plan_addons: string | null; billing_cycle: string | null; seats: number; unit_paise: number | null; trial_ends_at: string | null; current_period_end: string | null; plan: string } | null;
   addons: { code: string; name: string; enabled: boolean }[];
   users: { username: string; email: string | null; email_verified_at: string | null }[];
   backups: { id: number; kind: string; file_name: string | null; bytes: number | null; status: string; error: string | null; created_at: string }[];
@@ -168,7 +168,7 @@ function CompanyPage() {
 
       <section className="panel"><div className="pad">
         <h2>Plan</h2>
-        {d.subscription ? <p>{d.subscription.plan} · <strong>{d.subscription.status}</strong> · {d.subscription.seats} seats{d.subscription.status === 'trialing' && <> · trial ends {day(d.subscription.trial_ends_at)}</>}{d.subscription.current_period_end && <> · paid until {day(d.subscription.current_period_end)}</>}{d.subscription.unit_paise && <> · charged {inr(d.subscription.unit_paise)} per billing period</>}</p> : <p className="muted">No subscription record.</p>}
+        {d.subscription ? <p>{d.subscription.plan}{d.subscription.plan_addons && <> + {d.subscription.plan_addons.split(',').join(' + ')}</>}{d.subscription.tier && d.subscription.billing_cycle && <> ({d.subscription.billing_cycle})</>} · <strong>{d.subscription.status}</strong> · {d.subscription.seats} users{d.subscription.status === 'trialing' && <> · trial ends {day(d.subscription.trial_ends_at)}</>}{d.subscription.current_period_end && <> · paid until {day(d.subscription.current_period_end)}</>}{d.subscription.unit_paise && <> · charged {inr(d.subscription.unit_paise)} per billing period</>}</p> : <p className="muted">No subscription record.</p>}
         <div className="actions" style={{ marginBottom: 10 }}>
           {d.addons.map((a) => (
             <label key={a.code} className="switch-line"><span className="switch"><input type="checkbox" role="switch" checked={a.enabled} disabled={!!busy}
@@ -177,12 +177,13 @@ function CompanyPage() {
           <span className="muted" style={{ fontSize: 12.5 }}>Switching here changes access only, not their Razorpay plan.</span>
         </div>
         <div className="actions" style={{ marginBottom: 10 }}>
-          <span className="muted" style={{ fontSize: 13 }}>Set plan by hand (Enterprise or manual billing):</span>
+          <span className="muted" style={{ fontSize: 13 }}>Set plan by hand (Enterprise, or manual billing). Uses the add-on switches above for Starter and Growth:</span>
           {(['starter', 'growth', 'enterprise'] as const).map((tier) => (
             <button key={tier} className="btn" disabled={!!busy} onClick={() => {
-              const teams = Number(prompt(`Number of teams for ${tier}?`, '1'));
-              if (!Number.isInteger(teams) || teams < 1) return;
-              run('plan', () => papi(`/orgs/${org.id}/plan`, { json: { tier, teams } }), `Plan set to ${tier}, ${teams} teams`);
+              const users = Number(prompt(`Number of billed users for ${tier}?`, tier === 'enterprise' ? '50' : tier === 'growth' ? '10' : '5'));
+              if (!Number.isInteger(users) || users < 1) return;
+              const addons = tier === 'enterprise' ? [] : d.addons.filter((a) => a.enabled && (a.code === 'billing' || a.code === 'payslips')).map((a) => a.code);
+              run('plan', () => papi(`/orgs/${org.id}/plan`, { json: { tier, users, addons } }), `Plan set to ${tier}, ${users} users${addons.length ? ` + ${addons.join(' + ')}` : ''}`);
             }}>{tier[0].toUpperCase() + tier.slice(1)}</button>
           ))}
         </div>
@@ -226,7 +227,11 @@ function CompanyPage() {
   );
 }
 
-type PriceList = { tiers: { code: string; name: string; teamListPaise: number; extraRepListPaise: number; maxTeams: number }[]; teamReps: number; priceIncludesGst: boolean; addons: { code: string; name: string; description: string; price_per_user_paise: number; per: 'user' | 'company'; is_active: boolean; companies: number }[] };
+type PriceList = {
+  tiers: { code: string; name: string; userListPaise: number; annualUserListPaise: number; minUsers: number; maxUsers: number | null; features: string[]; planned: string[]; cycles: string[] }[];
+  annualDiscountPercent: number; minBilledUsers: number; trialDays: number; priceIncludesGst: boolean;
+  addons: { code: string; name: string; description: string; price_per_user_paise: number; per: 'user' | 'company'; is_active: boolean; companies: number }[];
+};
 function Pricing() {
   const toast = useToast();
   const [p, setP] = useState<PriceList | null>(null);
@@ -239,14 +244,19 @@ function Pricing() {
     if (!Number.isFinite(rupees) || rupees < 0) { toast('Enter a price in rupees', true); return; }
     try { await papi(`/addons/${code}`, { method: 'PUT', json: { pricePaise: Math.round(rupees * 100) } }); toast('Price saved'); load(); } catch (e) { toast(errMsg(e), true); }
   }
+  const paid = (code: string) => code === 'billing' || code === 'payslips';
   return (
     <>
-      <div className="page-head"><div><h1>Pricing</h1><p className="muted">Per team per month (one manager and up to {p.teamReps} reps){p.priceIncludesGst ? ', GST included' : ', plus GST'}. Prices are set by TEAM_PRICE_* and EXTRA_REP_* in the server settings; Enterprise is set per company.</p></div></div>
-      <div className="stats">{p.tiers.map((t) => <Stat key={t.code} label={`${t.name} (up to ${t.maxTeams} teams)`} value={`${inr(t.teamListPaise)} · extra rep ${inr(t.extraRepListPaise)}`} />)}</div>
-      <section className="panel"><div className="table-wrap"><table className="grid"><thead><tr><th>Feature</th><th>Companies with it</th></tr></thead>
+      <div className="page-head"><div><h1>Pricing</h1><p className="muted">Per user per month{p.priceIncludesGst ? ', GST included' : ', plus GST'}, at least {p.minBilledUsers} users billed. Annual is {p.annualDiscountPercent}% off. Free trial: {p.trialDays} days with everything. Plan prices are set by PRICE_STARTER_PAISE, PRICE_GROWTH_PAISE and PRICE_ENTERPRISE_PAISE in the server settings; add-on prices here.</p></div></div>
+      <div className="stats">{p.tiers.map((t) => <Stat key={t.code} label={`${t.name} (${t.maxUsers ? `${t.minUsers} to ${t.maxUsers}` : `${t.minUsers}+`} users${t.cycles.length === 1 ? ', annual' : ''})`} value={`${inr(t.userListPaise)} / user · ${inr(t.annualUserListPaise)} / year`} />)}</div>
+      <section className="panel"><div className="table-wrap"><table className="grid"><thead><tr><th>Feature</th><th>Price per user / month</th><th>Companies with it</th></tr></thead>
         <tbody>{p.addons.map((a) => (
-          <tr key={a.code}><td><strong>{a.name}</strong><div className="muted" style={{ fontSize: 13 }}>{a.description}</div></td><td className="num">{a.companies}</td></tr>))}</tbody></table></div>
-        <p className="muted pad" style={{ fontSize: 13 }}>Payslips and Advanced dashboards come with Growth, Enterprise and the free trial. Billing is no longer sold.</p>
+          <tr key={a.code}><td><strong>{a.name}</strong><div className="muted" style={{ fontSize: 13 }}>{a.description}</div></td>
+            <td>{paid(a.code)
+              ? <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>₹<input className="input num" style={{ width: 90 }} value={edit[a.code] ?? ''} onChange={(e) => setEdit({ ...edit, [a.code]: e.target.value })} /><button className="btn" onClick={() => save(a.code)}>Save</button></span>
+              : <span className="muted">Included in Growth and Enterprise</span>}</td>
+            <td className="num">{a.companies}</td></tr>))}</tbody></table></div>
+        <p className="muted pad" style={{ fontSize: 13 }}>Billing and Payslips are per-user add-ons on Starter and Growth and are included in Enterprise. Growth features come with Growth and Enterprise. The free trial has everything.{p.tiers.some((t) => t.planned.length) && <> Listed as coming soon: {p.tiers.flatMap((t) => t.planned).join(', ')}.</>}</p>
       </section>
     </>
   );

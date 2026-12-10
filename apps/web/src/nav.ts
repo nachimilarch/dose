@@ -4,10 +4,10 @@ import { IoGiftOutline, IoPieChartOutline, IoBagHandleOutline, IoShieldCheckmark
 
 export type Role = 'admin' | 'L3' | 'L2' | 'L1';
 export type Addon = 'billing' | 'payslips' | 'insights';
-// `addon`: only shown when the company has it (Billing, no longer sold). `plan`: a Growth feature, shown with a lock on Starter.
+// `addon`: only shown when the company has it (the Billing add-on's pages). `plan`: shown with a lock when the plan lacks it.
 export type Tone = 'indigo' | 'magenta' | 'teal' | 'yellow' | 'violet' | 'coral';
 // iconOn: the filled icon shown when the item is active. tone: the colour of its icon tile (defaults to the group's).
-export type NavItem = { id: string; label: string; to: string; icon: IconType; iconOn?: IconType; tone?: Tone; end?: boolean; roles?: Role[]; addon?: Addon; plan?: 'payslips' | 'insights'; locked?: boolean; short?: string };
+export type NavItem = { id: string; label: string; to: string; icon: IconType; iconOn?: IconType; tone?: Tone; end?: boolean; roles?: Role[]; addon?: Addon; plan?: Addon; locked?: boolean; short?: string };
 export type NavGroup = { group?: string; tone?: Tone; items: NavItem[] };
 
 const MGR: Role[] = ['admin', 'L3', 'L2'];
@@ -28,15 +28,15 @@ export const NAV: NavGroup[] = [
     { id: 'items', label: 'Samples & gifts', short: 'Samples', to: '/items', icon: IoGiftOutline, iconOn: IoGift },
     { id: 'coverage', label: 'Coverage', to: '/coverage', icon: IoPieChartOutline, iconOn: IoPieChart, plan: 'insights' },
     { id: 'rollup', label: 'Roll-up', to: '/rollup', icon: IoStatsChartOutline, iconOn: IoStatsChart, roles: MGR, plan: 'insights' },
-    { id: 'rcpa', label: 'RCPA', to: '/rcpa', icon: IoClipboardOutline, iconOn: IoClipboard },
-    { id: 'campaigns', label: 'Campaigns', to: '/campaigns', icon: IoMegaphoneOutline, iconOn: IoMegaphone },
+    { id: 'rcpa', label: 'RCPA', to: '/rcpa', icon: IoClipboardOutline, iconOn: IoClipboard, plan: 'insights' },
+    { id: 'campaigns', label: 'Campaigns', to: '/campaigns', icon: IoMegaphoneOutline, iconOn: IoMegaphone, plan: 'insights' },
     { id: 'attendance', label: 'Attendance', to: '/attendance', icon: IoTimeOutline, iconOn: IoTime },
     { id: 'corrections', label: 'Corrections', to: '/corrections', icon: IoBuildOutline, iconOn: IoBuild },
     { id: 'claims', label: 'Expenses & leave', to: '/claims', icon: IoWalletOutline, iconOn: IoWallet },
     { id: 'targets', label: 'Targets', to: '/targets', icon: IoTrendingUpOutline, iconOn: IoTrendingUp, plan: 'insights' },
     { id: 'secondary', label: 'Secondary sales', to: '/secondary', icon: IoStorefrontOutline, iconOn: IoStorefront, plan: 'insights' },
     { id: 'map', label: 'Live map', to: '/map', icon: IoMapOutline, iconOn: IoMap, roles: MGR, plan: 'insights' },
-    { id: 'reports', label: 'Reports', to: '/reports', icon: IoBarChartOutline, iconOn: IoBarChart, roles: MGR },
+    { id: 'reports', label: 'Reports', to: '/reports', icon: IoBarChartOutline, iconOn: IoBarChart, roles: MGR, plan: 'insights' },
   ] },
   { group: 'Sales & stock', tone: 'yellow', items: [
     { id: 'invoices', label: 'Invoices', to: '/invoices', icon: IoReceiptOutline, iconOn: IoReceipt, roles: MGR, addon: 'billing' },
@@ -56,7 +56,7 @@ export const NAV: NavGroup[] = [
     { id: 'payslips', label: 'My payslips', to: '/payslips', icon: IoDocumentTextOutline, iconOn: IoDocumentText, plan: 'payslips' },
     { id: 'hr', label: 'HR & payroll', to: '/hr', icon: IoBriefcaseOutline, iconOn: IoBriefcase, roles: ADMIN, plan: 'payslips' },
     { id: 'handover', label: 'Handover', to: '/handover', icon: IoSwapHorizontalOutline, iconOn: IoSwapHorizontal, roles: ADMIN },
-    { id: 'assistant', label: 'Assistant', to: '/assistant', icon: IoSparklesOutline, iconOn: IoSparkles },
+    { id: 'assistant', label: 'Assistant', to: '/assistant', icon: IoSparklesOutline, iconOn: IoSparkles, plan: 'insights' },
   ] },
   { group: 'Company', tone: 'indigo', items: [
     { id: 'billing', label: 'Billing', to: '/billing', icon: IoCardOutline, iconOn: IoCard, roles: ADMIN },

@@ -2,14 +2,18 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, tokenStore } from '../api';
 import { errMsg, useToast } from '../components/ui';
 import { useAuth } from '../auth';
+import { Link } from 'react-router-dom';
 
-type TierCode = 'starter' | 'growth';
-type Tier = { code: TierCode; name: string; features: string[]; teamListPaise: number; extraRepListPaise: number; teamChargePaise: number; extraRepChargePaise: number };
+type TierCode = 'starter' | 'growth' | 'enterprise';
+type AddonCode = 'billing' | 'payslips';
+type Tier = { code: TierCode; name: string; features: string[]; planned: string[]; includes: string[]; selfServe: boolean; cycles: Cycle[]; annualDiscount: boolean; minUsers: number; maxUsers: number | null; userListPaise: number; userChargePaise: number; annualUserListPaise: number };
+type PaidAddon = { code: AddonCode; name: string; description: string; userListPaise: number; userChargePaise: number };
 type Cycle = 'monthly' | 'annual';
 type Billing = {
-  enabled: boolean; keyId: string | null; tiers: Tier[]; teamReps: number; annualMonthsCharged: number; launchOffer: boolean; priceIncludesGst: boolean; gstPercent: number;
-  tier: TierCode | null; teams: number | null; extraReps: number; cycle: Cycle; periodChargePaise: number | null;
-  pendingChange: { tier: TierCode; teams: number; extraReps: number; amountPaise: number } | null;
+  enabled: boolean; keyId: string | null; tiers: Tier[]; addons: PaidAddon[]; annualDiscountPercent: number; minBilledUsers: number; trialDays: number;
+  launchOffer: boolean; priceIncludesGst: boolean; gstPercent: number;
+  tier: TierCode | null; planAddons: AddonCode[]; cycle: Cycle; periodChargePaise: number | null;
+  pendingChange: { tier: TierCode; users: number; addons: AddonCode[]; amountPaise: number } | null;
   status: 'setup' | 'trialing' | 'active' | 'past_due' | 'canceled' | 'expired'; subscribed: boolean; seats: number; activeUsers: number;
   trialEndsAt: number | null; currentPeriodEnd: number | null; graceEndsAt: number | null; cancelAtPeriodEnd: boolean;
   payments: { id: number; invoiceNumber: string; amountPaise: number; description: string | null; paidAt: number; periodStart: number | null; periodEnd: number | null }[];
@@ -39,17 +43,17 @@ export function BillingPage() {
   const { reload } = useAuth();
   const [b, setB] = useState<Billing | null>(null);
   const [tier, setTier] = useState<TierCode>('growth');
-  const [teams, setTeams] = useState(1);
-  const [extra, setExtra] = useState(0);
+  const [users, setUsers] = useState(10);
+  const [addons, setAddons] = useState<AddonCode[]>([]);
   const [cycle, setCycle] = useState<Cycle>('monthly');
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const r = await api<Billing>('/billing'); setB(r);
-      if (r.tier) { setTier(r.tier); setTeams(r.teams || 1); setExtra(r.extraReps || 0); setCycle(r.cycle); }
-      else { // suggest enough teams for today's active users
-        const per = r.teamReps + 1; setTeams((t) => Math.max(t, Math.ceil(r.activeUsers / per)));
+      if (r.tier) { setTier(r.tier); setUsers(r.seats); setAddons(r.planAddons); setCycle(r.cycle); }
+      else { // suggest a plan that fits today's active users
+        setTier('growth'); setUsers(Math.max(r.activeUsers, r.tiers.find((x) => x.code === 'growth')?.minUsers ?? r.minBilledUsers));
       }
     } catch (e) { toast(errMsg(e), true); }
   }, [toast]);
@@ -57,19 +61,25 @@ export function BillingPage() {
   if (!b) return null;
 
   const t = b.tiers.find((x) => x.code === tier) || b.tiers[0];
-  const seats = teams * (b.teamReps + 1) + extra;
-  const months = cycle === 'annual' ? b.annualMonthsCharged : 1;
-  const listMonthly = teams * t.teamListPaise + extra * t.extraRepListPaise;
+  const extras = b.addons.filter((a) => addons.includes(a.code) && !t.includes.includes(a.code));
   const gstOn = (p: number) => (b.priceIncludesGst ? p : Math.round(p * (1 + b.gstPercent / 100)));
-  const periodTotal = gstOn(listMonthly * months);
-  const valid = Number.isInteger(teams) && teams >= 1 && Number.isInteger(extra) && extra >= 0 && seats >= b.activeUsers;
-  const unchanged = b.subscribed && b.tier === tier && b.teams === teams && b.extraReps === extra;
+  const monthlyUser = t.userListPaise + extras.reduce((sum, a) => sum + a.userListPaise, 0);
+  const periodUser = cycle !== 'annual' ? monthlyUser : t.annualDiscount ? Math.round((monthlyUser * 12 * (100 - b.annualDiscountPercent)) / 100 / 100) * 100 : monthlyUser * 12;
+  const periodTotal = gstOn(periodUser) * users;
+  const sizeError = !Number.isInteger(users) ? 'Enter a whole number of users.'
+    : users < t.minUsers ? `${t.name} is billed for at least ${t.minUsers} users.`
+    : t.maxUsers && users > t.maxUsers ? `${t.name} is for up to ${t.maxUsers} users. Choose Growth for more.`
+    : users < b.activeUsers ? `You have ${b.activeUsers} active users. Choose at least ${b.activeUsers}, or deactivate some users first.` : null;
+  const enterprise = b.tier === 'enterprise';
+  const unchanged = b.subscribed && b.tier === tier && b.seats === users && [...b.planAddons].sort().join() === [...addons].sort().join();
   const gstWord = b.priceIncludesGst ? 'GST included' : `+ ${b.gstPercent}% GST`;
   const run = async (fn: () => Promise<void>) => { setBusy(true); try { await fn(); } catch (e) { toast(errMsg(e), true); } finally { setBusy(false); } };
-  const planName = `${t.name}, ${teams} team${teams === 1 ? '' : 's'}${extra ? ` + ${extra} extra rep${extra === 1 ? '' : 's'}` : ''}, ${cycle === 'annual' ? 'yearly' : 'monthly'}`;
+  const planName = `${t.name}, ${users} users${extras.length ? ` + ${extras.map((a) => a.name).join(' + ')}` : ''}, ${cycle === 'annual' ? 'yearly' : 'monthly'}`;
+  const toggleAddon = (code: AddonCode) => setAddons((a) => (a.includes(code) ? a.filter((x) => x !== code) : [...a, code]));
+  const pickTier = (x: Tier) => { if (!x.selfServe) return; setTier(x.code); setUsers((u) => Math.min(Math.max(u, x.minUsers, b.activeUsers), x.maxUsers ?? Infinity)); };
 
   const subscribe = () => run(async () => {
-    const r = await api<{ subscriptionId: string; keyId: string; name: string }>('/billing/subscribe', { json: { tier, teams, extraReps: extra, cycle } });
+    const r = await api<{ subscriptionId: string; keyId: string; name: string }>('/billing/subscribe', { json: { tier, users, addons, cycle } });
     await loadCheckout();
     const rzp = new window.Razorpay!({
       key: r.keyId, subscription_id: r.subscriptionId, name: 'DOSE', description: planName,
@@ -85,9 +95,9 @@ export function BillingPage() {
   });
 
   const changePlan = () => {
-    if (!confirm(`Change to ${planName} for ${inr(periodTotal)} per ${cycle === 'annual' ? 'year' : 'month'} (${gstWord})? A bigger plan applies straight away; a smaller one from your next billing date.`)) return;
+    if (!confirm(`Change to ${planName} for ${inr(periodTotal)} per ${cycle === 'annual' ? 'year' : 'month'} (${gstWord})? More users, a bigger plan or a new add-on apply straight away; anything smaller from your next billing date.`)) return;
     run(async () => {
-      const r = await api<{ effective: string; plan: string }>('/billing/plan', { json: { tier, teams, extraReps: extra } });
+      const r = await api<{ effective: string; plan: string }>('/billing/plan', { json: { tier, users, addons } });
       toast(r.effective === 'next billing date' ? `${r.plan} from your next billing date` : `Now on ${r.plan}`);
       await Promise.all([load(), reload()]);
     });
@@ -109,7 +119,7 @@ export function BillingPage() {
   }
 
   let statusLine = '';
-  if (b.status === 'setup') statusLine = 'Finish setting up your company to start the 30-day free trial. You can subscribe any time after that.';
+  if (b.status === 'setup') statusLine = `Finish setting up your company to start the ${b.trialDays}-day free trial. You can subscribe any time after that.`;
   else if (b.status === 'trialing') statusLine = b.subscribed ? `Subscribed. Billing starts when your free trial ends on ${date(b.trialEndsAt)}.` : `Free trial: ${daysLeft(b.trialEndsAt)} day${daysLeft(b.trialEndsAt) === 1 ? '' : 's'} left (ends ${date(b.trialEndsAt)}).`;
   else if (b.status === 'active') statusLine = b.cancelAtPeriodEnd ? `Cancelled. You have access until ${date(b.currentPeriodEnd)}.` : `Active. Next renewal ${date(b.currentPeriodEnd)}.`;
   else if (b.status === 'past_due') statusLine = `Your last payment failed. Update your payment method; access continues until ${date(b.graceEndsAt)}.`;
@@ -117,58 +127,68 @@ export function BillingPage() {
   else statusLine = 'Your subscription has ended. Your data is safe and read-only. Subscribe to continue.';
   const bad = b.status === 'past_due' || b.status === 'expired';
 
+  const pending = b.pendingChange;
   return (
     <>
-      <div className="page-head"><div><h1>Billing</h1><p className="muted">Priced per team: one manager and up to {b.teamReps} reps. {b.priceIncludesGst ? 'GST included.' : `Plus ${b.gstPercent}% GST.`}</p></div></div>
+      <div className="page-head"><div><h1>Billing</h1><p className="muted">Priced per user per month, {b.priceIncludesGst ? 'GST included' : `plus ${b.gstPercent}% GST`}. At least {b.minBilledUsers} users are billed.</p></div></div>
       {!b.enabled && <div className="banner warn">Online payments are not switched on for this installation yet.</div>}
       <div className={`banner${bad ? ' warn' : ''}`} role="status">{statusLine}</div>
-      {b.pendingChange && <div className="banner" role="status">From your next billing date: {b.tiers.find((x) => x.code === b.pendingChange!.tier)?.name}, {b.pendingChange.teams} team{b.pendingChange.teams === 1 ? '' : 's'}{b.pendingChange.extraReps ? ` + ${b.pendingChange.extraReps} extra reps` : ''}, {inr(b.pendingChange.amountPaise)} per period.</div>}
+      {pending && <div className="banner" role="status">From your next billing date: {b.tiers.find((x) => x.code === pending.tier)?.name}, {pending.users} users{pending.addons.length ? ` + ${pending.addons.map((c) => b.addons.find((a) => a.code === c)?.name ?? c).join(' + ')}` : ''}, {inr(pending.amountPaise)} per period.</div>}
 
       <section className="panel pad plan-box" aria-label="Choose a plan">
         <h2 style={{ marginBottom: 4 }}>{b.subscribed ? 'Your plan' : 'Choose a plan'}</h2>
-        <p className="muted" style={{ marginBottom: 14, fontSize: 13 }}>Per team per month, {gstWord}. Annual billing charges {b.annualMonthsCharged} months for 12.</p>
+        <p className="muted" style={{ marginBottom: 14, fontSize: 13 }}>Per user per month, {gstWord}. Annual billing is {b.annualDiscountPercent}% off.</p>
         <div className="tier-pick" role="radiogroup" aria-label="Plan">
           {b.tiers.map((x) => (
-            <button type="button" key={x.code} role="radio" aria-checked={tier === x.code} className={`tier-opt${tier === x.code ? ' on' : ''}`} onClick={() => setTier(x.code)}>
-              <span className="tier-name">{x.name}{x.code === 'growth' && <span className="tag approved">Payslips included</span>}</span>
-              <span className="num tier-price">{inr(x.teamListPaise)}<small className="muted"> per team / month</small></span>
+            <button type="button" key={x.code} role="radio" aria-checked={tier === x.code} aria-disabled={!x.selfServe} className={`tier-opt${tier === x.code ? ' on' : ''}`} onClick={() => pickTier(x)}>
+              <span className="tier-name">{x.name}{x.code === 'growth' && <span className="tag approved">Most popular</span>}</span>
+              <span className="num tier-price">{inr(x.userListPaise)}<small className="muted"> per user / month</small></span>
+              <span className="muted tier-extra">{x.maxUsers ? `${x.minUsers} to ${x.maxUsers} users` : `${x.minUsers}+ users`}{x.cycles.length === 1 && x.cycles[0] === 'annual' ? ', annual contract' : ''}</span>
               <span className="muted tier-feat">{x.features.join(' · ')}</span>
-              <span className="muted tier-extra">Extra reps beyond {b.teamReps} per team: {inr(x.extraRepListPaise)} each</span>
+              {x.planned.length > 0 && <span className="muted tier-extra">Coming soon: {x.planned.join(', ')}</span>}
+              {!x.selfServe && !enterprise && <span className="tier-extra">Set up by our team: contact us.</span>}
             </button>
           ))}
         </div>
+        {!enterprise && <p className="muted" style={{ marginTop: 10, fontSize: 13 }}>50 or more users? <Link to="/contact">Contact us</Link> about Enterprise: {inr(b.tiers.find((x) => x.code === 'enterprise')?.userListPaise ?? 0)} per user per month on an annual contract, with Billing, Payslips and priority support included.</p>}
 
+        {enterprise ? <p className="muted" style={{ marginTop: 14 }}>You are on Enterprise ({b.seats} users, Billing and Payslips included). Our team makes changes to Enterprise plans: contact us.</p> : <>
         <div className="plan-config">
           <label className="field" style={{ margin: 0 }}>
-            <span className="lbl">Teams</span>
-            <input className="input num" style={{ width: 110 }} type="number" min={1} max={60} value={teams} onChange={(e) => setTeams(Math.floor(Number(e.target.value)))} />
-          </label>
-          <label className="field" style={{ margin: 0 }}>
-            <span className="lbl">Extra reps</span>
-            <input className="input num" style={{ width: 110 }} type="number" min={0} max={500} value={extra} onChange={(e) => setExtra(Math.floor(Number(e.target.value)))} />
+            <span className="lbl">Users</span>
+            <input className="input num" style={{ width: 110 }} type="number" min={t.minUsers} max={t.maxUsers ?? 500} value={users} onChange={(e) => setUsers(Math.floor(Number(e.target.value)))} />
           </label>
           <div className="field" style={{ margin: 0 }}>
             <span className="lbl">Billing</span>
             <div className="seg" role="radiogroup" aria-label="Billing period">
               {(['monthly', 'annual'] as const).map((c) => (
-                <button type="button" key={c} role="radio" aria-checked={cycle === c} className={cycle === c ? 'on' : ''} disabled={b.subscribed && c !== b.cycle} onClick={() => setCycle(c)}>{c === 'monthly' ? 'Monthly' : 'Annual (2 months free)'}</button>
+                <button type="button" key={c} role="radio" aria-checked={cycle === c} className={cycle === c ? 'on' : ''} disabled={b.subscribed && c !== b.cycle} onClick={() => setCycle(c)}>{c === 'monthly' ? 'Monthly' : `Annual (save ${b.annualDiscountPercent}%)`}</button>
               ))}
             </div>
           </div>
+          <div className="field" style={{ margin: 0 }}>
+            <span className="lbl">Add-ons, per user per month</span>
+            {b.addons.map((a) => (
+              <label key={a.code} className="check" style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }} title={a.description}>
+                <input type="checkbox" checked={addons.includes(a.code)} onChange={() => toggleAddon(a.code)} /> {a.name} · {inr(a.userListPaise)}
+              </label>
+            ))}
+          </div>
           <div className="plan-sum">
-            <div className="num" style={{ font: '650 26px var(--font-head)' }}>{valid ? inr(periodTotal) : '–'}<span className="muted" style={{ font: '400 14px var(--font-body)' }}> per {cycle === 'annual' ? 'year' : 'month'}, {b.priceIncludesGst ? 'GST included' : 'with GST'}</span></div>
-            <div className="muted" style={{ fontSize: 13 }}>{teams} × {inr(t.teamListPaise)}{extra ? ` + ${extra} × ${inr(t.extraRepListPaise)}` : ''}{cycle === 'annual' ? ` × ${b.annualMonthsCharged} months` : ''}{b.priceIncludesGst ? '' : ` + GST`}. Up to {seats} users; you have {b.activeUsers} active.</div>
+            <div className="num" style={{ font: '650 26px var(--font-head)' }}>{sizeError ? '–' : inr(periodTotal)}<span className="muted" style={{ font: '400 14px var(--font-body)' }}> per {cycle === 'annual' ? 'year' : 'month'}, {b.priceIncludesGst ? 'GST included' : 'with GST'}</span></div>
+            <div className="muted" style={{ fontSize: 13 }}>{users} users × {inr(periodUser)}{cycle === 'annual' ? ' per year' : ''} ({inr(t.userListPaise)}{extras.map((a) => ` + ${inr(a.userListPaise)} ${a.name}`).join('')}{cycle === 'annual' ? ` × 12, less ${b.annualDiscountPercent}%` : ''}){b.priceIncludesGst ? '' : ' + GST'}. You have {b.activeUsers} active.</div>
           </div>
         </div>
-        {!valid && <p className="error-text" style={{ marginTop: 12 }}>This allows {seats} users and you have {b.activeUsers} active. Add a team or extra reps.</p>}
-        {b.launchOffer && !b.subscribed && cycle === 'monthly' && <p className="muted" style={{ marginTop: 12, fontSize: 13 }}>Launch offer: 20% off your first 3 months is applied at checkout.</p>}
+        {sizeError && <p className="error-text" style={{ marginTop: 12 }}>{sizeError}</p>}
+        {b.launchOffer && !b.subscribed && cycle === 'monthly' && <p className="muted" style={{ marginTop: 12, fontSize: 13 }}>Launch offer: a discount on your first months is applied at checkout.</p>}
         <div style={{ display: 'flex', gap: 8, marginTop: 16, flexWrap: 'wrap' }}>
           {b.subscribed
-            ? <><button className="btn primary" disabled={busy || !valid || unchanged || !b.enabled} onClick={changePlan}>Change plan</button>
+            ? <><button className="btn primary" disabled={busy || !!sizeError || unchanged || !b.enabled} onClick={changePlan}>Change plan</button>
                 {!b.cancelAtPeriodEnd && <button className="btn danger" disabled={busy} onClick={cancel}>Cancel subscription</button>}</>
-            : <button className="btn primary" disabled={busy || !valid || !b.enabled || b.status === 'setup'} onClick={subscribe}>{busy ? 'Opening payment…' : 'Subscribe'}</button>}
+            : <button className="btn primary" disabled={busy || !!sizeError || !b.enabled || b.status === 'setup' || !t.selfServe} onClick={subscribe}>{busy ? 'Opening payment…' : 'Subscribe'}</button>}
         </div>
-        {b.subscribed && <p className="muted" style={{ marginTop: 12, fontSize: 13 }}>A bigger plan applies straight away. A smaller plan applies from your next billing date. To switch between monthly and annual billing, contact us.</p>}
+        {b.subscribed && <p className="muted" style={{ marginTop: 12, fontSize: 13 }}>More users, a bigger plan or a new add-on apply straight away. Fewer users, a smaller plan or removing an add-on apply from your next billing date. To switch between monthly and annual billing, contact us.</p>}
+        </>}
       </section>
 
       <section className="panel" style={{ marginTop: 18 }}>

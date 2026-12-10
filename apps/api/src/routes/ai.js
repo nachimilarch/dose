@@ -3,13 +3,14 @@ import { z } from 'zod';
 import { requireAuth, requireWritableSubscription } from '../middleware/auth.js';
 import { config } from '../config.js';
 import { bad, todayIST, visibleIds } from '../lib/access.js';
+import { requireAddon } from '../middleware/addons.js';
 
 /**
  * Assistant that answers questions about the caller's own numbers (or their team's). It sees only data the caller may already see,
  * and each person has a daily request limit. Needs ANTHROPIC_API_KEY on the server; without it the feature reports "off".
  */
 const router = Router();
-router.use('/ai', requireAuth);
+router.use('/ai', requireAuth, requireAddon('insights')); // Growth feature
 
 async function buildContext(req, days) {
   const ids = req.user.role === 'L1' ? [req.user.id] : await visibleIds(req);

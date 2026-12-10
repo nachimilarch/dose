@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requireAuth, requireRole, clearSubscriptionCache } from '../middleware/auth.js';
 import { platform } from '../db/platform.js';
 import { config } from '../config.js';
-import { listTiers, applyTierAddons } from '../billing/pricing.js';
+import { listTiers, listPaidAddons, applyTierAddons, TRIAL_ADDONS } from '../billing/pricing.js';
 
 /**
  * One guided setup for a new company: company → products → detailing images → team → doctor lists.
@@ -48,12 +48,12 @@ router.get('/onboarding', async (req, res) => {
   res.json({
     status: sub.status, inSetup: sub.status === 'setup', seats: sub.seats,
     trialDays: config.TRIAL_DAYS, trialEndsAt: sub.trial_ms ? Number(sub.trial_ms) : null,
-    pricing: { tiers: listTiers(), teamReps: config.TEAM_REPS, annualMonthsCharged: config.ANNUAL_MONTHS_CHARGED, priceIncludesGst: config.PRICE_INCLUDES_GST, gstPercent: config.GST_PERCENT, trialSeats: config.TRIAL_SEATS },
+    pricing: { tiers: await listTiers(), addons: await listPaidAddons(), annualDiscountPercent: config.ANNUAL_DISCOUNT_PERCENT, minBilledUsers: config.MIN_BILLED_USERS, priceIncludesGst: config.PRICE_INCLUDES_GST, gstPercent: config.GST_PERCENT, trialSeats: config.TRIAL_SEATS },
     ...p,
   });
 });
 
-// Finish setup: start the free trial. The trial has every plan feature, so Growth's add-ons (Payslips) are switched on.
+// Finish setup: start the free trial. The trial has every feature: Growth features plus the Billing and Payslips add-ons.
 router.post('/onboarding/complete', async (req, res) => {
   const b = z.object({ addons: z.array(z.string().min(1).max(30)).max(5).default([]) }).safeParse(req.body ?? {});
   if (!b.success) return res.status(400).json({ error: 'Choose add-ons by name' });
@@ -64,11 +64,11 @@ router.post('/onboarding/complete', async (req, res) => {
     const missing = Object.entries(p.steps).filter(([, s]) => !s.done).map(([k]) => k);
     return res.status(409).json({ code: 'SETUP_INCOMPLETE', missing, error: `Finish these steps first: ${missing.join(', ')}.` });
   }
-  await applyTierAddons(req.org.id, 'growth');
+  await applyTierAddons(req.org.id, 'growth', TRIAL_ADDONS);
   await platform.query(
     "UPDATE subscriptions SET status = 'trialing', trial_ends_at = DATE_ADD(NOW(), INTERVAL ? DAY), setup_completed_at = NOW() WHERE org_id = ? AND status = 'setup'",
     [config.TRIAL_DAYS, req.org.id]);
-  await platform.query('INSERT INTO platform_audit (org_id, action, detail) VALUES (?, ?, ?)', [req.org.id, 'setup.complete', `trial started by ${req.user.username} (all Growth features)`]);
+  await platform.query('INSERT INTO platform_audit (org_id, action, detail) VALUES (?, ?, ?)', [req.org.id, 'setup.complete', `trial started by ${req.user.username} (${config.TRIAL_DAYS} days, every feature)`]);
   clearSubscriptionCache();
   const [[now]] = await platform.query('SELECT UNIX_TIMESTAMP(trial_ends_at) * 1000 AS trial_ms FROM subscriptions WHERE org_id = ?', [req.org.id]);
   res.json({ ok: true, trialEndsAt: Number(now.trial_ms), trialDays: config.TRIAL_DAYS });

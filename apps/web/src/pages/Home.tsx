@@ -105,15 +105,16 @@ function TodayCard({ data }: { data: HomeData }) {
 }
 
 /** Cipher2.0 pop-ups on the home screen: missed doctor visits today, then RCPA due. Shown once per sign-in session per day. */
-function Reminders({ data }: { data: HomeData }) {
+function Reminders({ data, rcpaOn }: { data: HomeData; rcpaOn: boolean }) {
   const nav = useNavigate();
   const [which, setWhich] = useState<'gaps' | 'rcpa' | null>(null);
   useEffect(() => {
     const afternoon = Number(new Date().toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit' })) >= 14;
     if (afternoon && data.dcrGaps.length && once(`dose.gaps.${data.today}`)) setWhich('gaps');
-    else if ((data.rcpa.noChemist.length || data.rcpa.pending.length) && once(`dose.rcpa.${data.today}`)) setWhich('rcpa');
-  }, [data]);
-  const next = () => setWhich(which === 'gaps' && (data.rcpa.noChemist.length || data.rcpa.pending.length) && once(`dose.rcpa.${data.today}`) ? 'rcpa' : null);
+    else if (rcpaOn && (data.rcpa.noChemist.length || data.rcpa.pending.length) && once(`dose.rcpa.${data.today}`)) setWhich('rcpa');
+  }, [data, rcpaOn]);
+  // RCPA is a Growth feature: no RCPA reminder on Starter.
+  const next = () => setWhich(which === 'gaps' && rcpaOn && (data.rcpa.noChemist.length || data.rcpa.pending.length) && once(`dose.rcpa.${data.today}`) ? 'rcpa' : null);
   if (which === 'gaps') {
     const n = data.dcrGaps.length;
     return (
@@ -208,7 +209,7 @@ export function Home() {
       </div>
       {!data ? <p className="muted">Loading…</p> : (
         <>
-          <Reminders data={data} />
+          <Reminders data={data} rcpaOn={!!me?.addons?.includes('insights')} />
           {role === 'L1' ? (
             <>
               <div className="stats home-stats">

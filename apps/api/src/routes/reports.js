@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { todayIST, monthStr, bad, scope, inClause, range, sendCsv } from '../lib/access.js';
+import { requireAddon } from '../middleware/addons.js';
 
 /** Reports for managers/admins. Every report is limited to the caller's team and downloads as CSV with ?format=csv. */
 const router = Router();
-router.use('/reports', requireAuth, requireRole('admin', 'L3', 'L2'));
+router.use('/reports', requireAuth, requireRole('admin', 'L3', 'L2'), requireAddon('insights')); // Growth feature
 
 const out = (req, res, name, columns, rows) => (req.query.format === 'csv' ? sendCsv(res, `${name}-${todayIST()}.csv`, columns, rows) : res.json(rows));
 const defaultRange = (q) => ({ from: q.from || `${todayIST().slice(0, 7)}-01`, to: q.to || todayIST() });

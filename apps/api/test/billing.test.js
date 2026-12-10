@@ -85,19 +85,27 @@ after(async () => {
   rz.close();
 });
 
-test('new company starts on a trial; team plans are priced + GST (Starter Rs 2,499, Growth Rs 3,999 per team)', async () => {
+test('new company starts on a 30-day trial with everything; per-user plans are priced + GST', async () => {
   const t = await login(A);
   const b = (await call('/api/billing', { token: t })).body;
   assert.equal(b.enabled, true);
   assert.equal(b.priceIncludesGst, false);
-  assert.equal(b.teamReps, 8);
-  assert.deepEqual(b.tiers.map((x) => [x.code, x.teamListPaise, x.teamChargePaise, x.extraRepListPaise]), [['starter', 249900, 294882, 29900], ['growth', 399900, 471882, 44900]]);
-  assert.equal(b.annualMonthsCharged, 10);
+  assert.deepEqual(b.tiers.map((x) => [x.code, x.userListPaise, x.userChargePaise, x.minUsers, x.maxUsers, x.selfServe]),
+    [['starter', 29900, 35282, 5, 15, true], ['growth', 49900, 58882, 10, null, true], ['enterprise', 79900, 94282, 50, null, false]]);
+  assert.deepEqual(b.tiers.find((x) => x.code === 'enterprise').cycles, ['annual']);
+  assert.deepEqual(b.tiers.find((x) => x.code === 'enterprise').planned, ['Two-factor sign-in for admins'], 'not built yet, so listed as planned');
+  assert.deepEqual(b.addons.map((x) => [x.code, x.userListPaise, x.userChargePaise]), [['billing', 9900, 11682], ['payslips', 9900, 11682]]);
+  assert.equal(b.annualDiscountPercent, 15);
+  assert.equal(b.minBilledUsers, 5);
+  assert.equal(b.trialDays, 30);
   assert.equal(b.status, 'trialing');
   assert.equal(b.subscribed, false);
   assert.equal(b.tier, null);
   assert.equal(b.seats, 10);
   assert.deepEqual(b.payments, []);
+  const days = (b.trialEndsAt - Date.now()) / 86400000;
+  assert.ok(days > 29.9 && days <= 30.01, `trial of ${days} days`);
+  assert.deepEqual((await call('/api/auth/me', { token: t })).body.addons, ['billing', 'insights', 'payslips'], 'the trial has every feature');
 });
 
 test('only admins can use billing', async () => {
@@ -105,30 +113,35 @@ test('only admins can use billing', async () => {
   await call('/api/users', { token: ta, json: { username: 'olive', password: 'olive-password-1', fullName: 'Olive', role: 'L1' } });
   const to = await login({ company: A.company, username: 'olive', password: 'olive-password-1' });
   assert.equal((await call('/api/billing', { token: to })).status, 403);
-  assert.equal((await call('/api/billing/subscribe', { token: to, json: { tier: 'starter', teams: 1 } })).status, 403);
+  assert.equal((await call('/api/billing/subscribe', { token: to, json: { tier: 'starter', users: 5 } })).status, 403);
   assert.equal((await call('/api/billing')).status, 401);
 });
 
-test('subscribe: one Razorpay plan per amount, quantity 1, billing after the trial, launch offer on monthly', async () => {
+test('subscribe: one Razorpay plan per per-user price, quantity = users, size rules, billing after the trial', async () => {
   const t = await login(A);
   const { config } = await import('../src/config.js');
-  assert.equal((await call('/api/billing/subscribe', { token: t, json: { tier: 'gold', teams: 1 } })).status, 400);
-  assert.equal((await call('/api/billing/subscribe', { token: t, json: { tier: 'starter', teams: 0 } })).status, 400);
+  const bad = async (json, re) => { const r = await call('/api/billing/subscribe', { token: t, json }); assert.equal(r.status, 400, JSON.stringify(json)); if (re) assert.match(r.body.error, re); };
+  await bad({ tier: 'gold', users: 5 });
+  await bad({ tier: 'enterprise', users: 60 }, /Enterprise/);
+  await bad({ tier: 'starter', users: 4 }, /at least 5 users/);
+  await bad({ tier: 'starter', users: 16 }, /up to 15 users/);
+  await bad({ tier: 'growth', users: 9 }, /at least 10 users/);
+  await bad({ tier: 'growth', users: 10, addons: ['insights'] });
   rzCalls.length = 0;
   config.RAZORPAY_LAUNCH_OFFER_ID = 'offer_launch20';
-  const r = await call('/api/billing/subscribe', { token: t, json: { tier: 'starter', teams: 1 } });
+  const r = await call('/api/billing/subscribe', { token: t, json: { tier: 'starter', users: 5 } });
   config.RAZORPAY_LAUNCH_OFFER_ID = undefined;
   assert.equal(r.status, 200);
   assert.equal(r.body.subscriptionId, 'sub_test_1');
-  assert.equal(r.body.amountPaise, 294882);
-  assert.equal(r.body.plan, 'DOSE Starter, 1 team, monthly');
+  assert.equal(r.body.amountPaise, 5 * 35282);
+  assert.equal(r.body.plan, 'DOSE Starter, 5 users, monthly');
   assert.equal(rzCalls[0].url, '/v1/plans');
   assert.equal(rzCalls[0].json.period, 'monthly');
-  assert.equal(rzCalls[0].json.item.amount, 294882);
+  assert.equal(rzCalls[0].json.item.amount, 35282, 'the Razorpay plan is the price of one user');
   const sent = rzCalls[1];
   assert.equal(sent.auth, 'Basic ' + Buffer.from('rzp_test_key:rzp_test_secret').toString('base64'));
-  assert.equal(sent.json.plan_id, 'plan_auto_294882');
-  assert.equal(sent.json.quantity, 1);
+  assert.equal(sent.json.plan_id, 'plan_auto_35282');
+  assert.equal(sent.json.quantity, 5);
   assert.equal(sent.json.offer_id, 'offer_launch20');
   assert.equal(sent.json.notes.org_slug, A.company);
   const trialEnd = Math.floor(new Date((await platform.query("SELECT UNIX_TIMESTAMP(trial_ends_at) AS t FROM subscriptions s JOIN organizations o ON o.id=s.org_id WHERE o.slug=?", [A.company]))[0][0].t * 1000).getTime() / 1000);
@@ -136,11 +149,15 @@ test('subscribe: one Razorpay plan per amount, quantity 1, billing after the tri
   assert.equal((await orgSub(A.company)).tier, null, 'the plan applies once payment is authorised');
 });
 
-test('annual plans: 10 months charged per year, yearly Razorpay plan, no launch offer', async () => {
-  const { periodChargePaise, seatsFor } = await import('../src/billing/pricing.js');
-  assert.equal(periodChargePaise('growth', 2, 3, 'annual'), Math.round((2 * 399900 + 3 * 44900) * 10 * 1.18));
-  assert.equal(periodChargePaise('starter', 1, 0, 'monthly'), 294882);
-  assert.equal(seatsFor(2, 3), 21);
+test('price maths: add-ons per user, annual 15% off rounded to the rupee, Enterprise includes add-ons', async () => {
+  const { userPeriodChargePaise, periodChargePaise, chargeableAddons } = await import('../src/billing/pricing.js');
+  const prices = { billing: 9900, payslips: 9900 };
+  assert.equal(userPeriodChargePaise('starter', ['billing', 'payslips'], 'monthly', prices), Math.round((29900 + 9900 + 9900) * 1.18));
+  assert.equal(userPeriodChargePaise('growth', [], 'annual', prices), Math.round(509000 * 1.18), 'Rs 499 x 12 x 0.85 = Rs 5,089.80, rounded to Rs 5,090');
+  assert.equal(userPeriodChargePaise('growth', ['payslips'], 'annual', prices), Math.round(610000 * 1.18));
+  assert.equal(periodChargePaise('growth', 12, ['payslips'], 'monthly', prices), 12 * Math.round(59800 * 1.18));
+  assert.deepEqual(chargeableAddons('enterprise', ['billing', 'payslips']), []);
+  assert.equal(userPeriodChargePaise('enterprise', ['billing'], 'annual', prices), Math.round(79900 * 12 * 1.18), 'Enterprise is annual at list price');
 });
 
 test('checkout verification rejects forged signatures and foreign subscriptions', async () => {
@@ -151,7 +168,7 @@ test('checkout verification rejects forged signatures and foreign subscriptions'
   assert.equal((await call('/api/billing/verify', { token: t, json: { razorpay_payment_id: 'pay_1', razorpay_subscription_id: 'sub_test_1', razorpay_signature: good } })).status, 200);
   const s = await orgSub(A.company);
   assert.equal(s.rz_status, 'authenticated');
-  assert.deepEqual([s.tier, s.teams, s.extra_reps, s.billing_cycle, s.seats, s.unit_paise], ['starter', 1, 0, 'monthly', 9, 294882]);
+  assert.deepEqual([s.tier, s.plan_addons, s.billing_cycle, s.seats, s.unit_paise], ['starter', null, 'monthly', 5, 5 * 35282]);
 });
 
 test('webhooks: bad signatures are rejected; duplicates are processed once', async () => {
@@ -161,7 +178,7 @@ test('webhooks: bad signatures are rejected; duplicates are processed once', asy
   const r2 = await webhook('subscription.authenticated', subEntity('sub_test_1', { status: 'authenticated' }), null, { id: 'evt_dup' });
   assert.equal(r2.body.duplicate, true);
   const s = await orgSub(A.company);
-  assert.equal(s.seats, 9, 'seats come from the team plan, not Razorpay quantity');
+  assert.equal(s.seats, 5, 'seats come from the plan');
   assert.equal(s.status, 'trialing', 'still trialing until the first charge');
   // unknown subscription is acknowledged, not an error
   assert.equal((await webhook('subscription.activated', subEntity('sub_nobody'))).status, 200);
@@ -179,11 +196,12 @@ test('first charge: subscription active, GST invoice created with a gap-free num
   assert.equal(b.payments.length, 1);
   assert.equal(b.payments[0].invoiceNumber, `CIP/${fy}/000001`);
   assert.equal(b.payments[0].amountPaise, 499500);
-  assert.equal(b.payments[0].description, 'DOSE Starter, 1 team, monthly');
-  const [[p]] = await platform.query('SELECT base_paise, gst_paise, gst_percent FROM payments WHERE razorpay_payment_id = ?', ['pay_A1']);
+  assert.equal(b.payments[0].description, 'DOSE Starter, 5 users, monthly');
+  const [[p]] = await platform.query('SELECT base_paise, gst_paise, gst_percent, seats FROM payments WHERE razorpay_payment_id = ?', ['pay_A1']);
   assert.equal(p.base_paise + p.gst_paise, 499500);
   assert.equal(p.base_paise, 423305); // 4995.00 / 1.18
   assert.equal(Number(p.gst_percent), 18);
+  assert.equal(p.seats, 5);
   // the same payment delivered again under a new event id is not double-recorded
   await webhook('subscription.charged', entity, { id: 'pay_A1', amount: 499500, created_at: now() });
   assert.equal((await platform.query('SELECT COUNT(*) AS n FROM payments WHERE razorpay_payment_id = ?', ['pay_A1']))[0][0].n, 1);
@@ -207,74 +225,79 @@ test('invoices are private to the company and escape company-supplied text', asy
   assert.deepEqual((await call('/api/billing', { token: tb })).body.payments, [], 'other company sees none of these payments');
 });
 
-test('plan changes: bigger now (Growth switches Payslips on), smaller at cycle end, below active users refused, UPI explained', async () => {
+test('plan changes: more applies now (Growth + Payslips), less at cycle end, below active users refused, UPI explained', async () => {
   const t = await login(A);
-  assert.equal((await call('/api/my/payslips', { token: t })).body.code, 'ADDON_REQUIRED', 'Starter has no payslips');
+  assert.equal((await call('/api/my/payslips', { token: t })).body.code, 'ADDON_REQUIRED', 'Starter without the add-on has no payslips');
+  assert.equal((await call('/api/invoices', { token: t })).body.code, 'ADDON_REQUIRED', 'nor Billing');
   rzCalls.length = 0;
-  const up = await call('/api/billing/plan', { token: t, json: { tier: 'growth', teams: 2, extraReps: 1 } });
+  const up = await call('/api/billing/plan', { token: t, json: { tier: 'growth', users: 12, addons: ['payslips'] } });
   assert.equal(up.status, 200);
   assert.equal(up.body.effective, 'now');
-  const amount = Math.round((2 * 399900 + 44900) * 1.18);
-  assert.equal(up.body.amountPaise, amount);
-  assert.deepEqual(rzCalls.at(-1).json, { plan_id: `plan_auto_${amount}`, quantity: 1, schedule_change_at: 'now' });
+  const unit = Math.round((49900 + 9900) * 1.18);
+  assert.equal(up.body.amountPaise, 12 * unit);
+  assert.equal(up.body.plan, 'DOSE Growth, 12 users + Payslips, monthly');
+  assert.deepEqual(rzCalls.at(-1).json, { plan_id: `plan_auto_${unit}`, quantity: 12, schedule_change_at: 'now' });
   let s = await orgSub(A.company);
-  assert.deepEqual([s.tier, s.teams, s.extra_reps, s.seats, s.unit_paise], ['growth', 2, 1, 19, amount]);
-  assert.notEqual((await call('/api/my/payslips', { token: t })).status, 403, 'Growth includes payslips');
+  assert.deepEqual([s.tier, s.plan_addons, s.seats, s.unit_paise], ['growth', 'payslips', 12, 12 * unit]);
+  assert.notEqual((await call('/api/my/payslips', { token: t })).status, 403, 'the Payslips add-on is on');
+  assert.equal((await call('/api/rcpa', { token: t })).status, 200, 'Growth features are on');
+  assert.equal((await call('/api/invoices', { token: t })).status, 403, 'Billing was not bought');
 
   rzCalls.length = 0;
-  const down = await call('/api/billing/plan', { token: t, json: { tier: 'starter', teams: 1 } });
+  const down = await call('/api/billing/plan', { token: t, json: { tier: 'starter', users: 6 } });
   assert.equal(down.body.effective, 'next billing date');
-  assert.deepEqual(rzCalls.at(-1).json, { plan_id: 'plan_auto_294882', quantity: 1, schedule_change_at: 'cycle_end' });
+  assert.deepEqual(rzCalls.at(-1).json, { plan_id: 'plan_auto_35282', quantity: 6, schedule_change_at: 'cycle_end' });
   s = await orgSub(A.company);
   assert.equal(s.tier, 'growth', 'still Growth until the cycle ends');
-  assert.equal((await call('/api/billing', { token: t })).body.pendingChange.tier, 'starter');
-  // Razorpay reports the new plan at the cycle end: the smaller plan applies and Payslips go off.
-  await webhook('subscription.charged', subEntity('sub_test_1', { plan_id: 'plan_auto_294882' }), { id: 'pay_down', amount: 294882, created_at: now() });
+  assert.deepEqual((await call('/api/billing', { token: t })).body.pendingChange, { tier: 'starter', users: 6, addons: [], amountPaise: 6 * 35282 });
+  // Razorpay reports the new plan and quantity at the cycle end: the smaller plan applies, Growth features and Payslips go off.
+  await webhook('subscription.charged', subEntity('sub_test_1', { plan_id: 'plan_auto_35282', quantity: 6 }), { id: 'pay_down', amount: 6 * 35282, created_at: now() });
   s = await orgSub(A.company);
-  assert.deepEqual([s.tier, s.teams, s.seats, s.unit_paise, s.pending_change], ['starter', 1, 9, 294882, null]);
+  assert.deepEqual([s.tier, s.plan_addons, s.seats, s.unit_paise, s.pending_change], ['starter', null, 6, 6 * 35282, null]);
   const [[pd]] = await platform.query("SELECT description FROM payments WHERE razorpay_payment_id = 'pay_down'");
-  assert.equal(pd.description, 'DOSE Starter, 1 team, monthly');
+  assert.equal(pd.description, 'DOSE Starter, 6 users, monthly');
   assert.equal((await call('/api/my/payslips', { token: t })).body.code, 'ADDON_REQUIRED');
+  assert.equal((await call('/api/rcpa', { token: t })).body.code, 'ADDON_REQUIRED');
 
   await platform.query("UPDATE subscriptions SET seats = 30 WHERE org_id = ?", [s.org_id]);
   for (let i = 0; i < 7; i++) await call('/api/users', { token: t, json: { username: `rep${i}`, password: 'rep-password-123', fullName: `Rep ${i}`, role: 'L1' } });
-  await platform.query("UPDATE subscriptions SET seats = 9 WHERE org_id = ?", [s.org_id]);
+  await platform.query("UPDATE subscriptions SET seats = 6 WHERE org_id = ?", [s.org_id]);
+  const few = await call('/api/billing/plan', { token: t, json: { tier: 'starter', users: 8 } });
+  assert.equal(few.status, 400); assert.match(few.body.error, /9 active users/);
   rzFailUpdate = 'Subscriptions authorised via UPI cannot be updated';
-  const upi = await call('/api/billing/plan', { token: t, json: { tier: 'starter', teams: 2 } });
+  const upi = await call('/api/billing/plan', { token: t, json: { tier: 'starter', users: 10 } });
   rzFailUpdate = null;
   assert.equal(upi.status, 409);
   assert.match(upi.body.error, /UPI|eMandate/);
-  assert.equal((await orgSub(A.company)).teams, 1);
+  assert.equal((await orgSub(A.company)).seats, 6);
 });
 
-test('Starter locks Growth features in the API and caps teams; Growth unlocks them', async () => {
+test('Starter locks every Growth feature in the API; core field work stays', async () => {
   const t = await login(A);
   assert.equal((await orgSub(A.company)).tier, 'starter');
-  for (const path of ['/api/compliance', '/api/tracking/live', '/api/targets', '/api/secondary-sales', '/api/my/payslips']) {
+  const month = new Date().toISOString().slice(0, 7);
+  for (const path of ['/api/compliance', '/api/tracking/live', '/api/targets', '/api/secondary-sales', '/api/my/payslips', '/api/rcpa', '/api/campaigns',
+    '/api/reports/team-summary', '/api/ai/status', `/api/hr/compliance?month=${month}`, '/api/products/import/template', '/api/invoices']) {
     const r = await call(path, { token: t });
     assert.equal(r.status, 403, path);
     assert.equal(r.body.code, 'ADDON_REQUIRED', path);
   }
-  assert.match((await call('/api/compliance', { token: t })).body.error, /Growth plan/);
-  assert.equal((await call('/api/reports/team-summary', { token: t })).status, 200, 'basic team reports stay on Starter');
-  assert.equal((await call('/api/visits', { token: t })).status, 200, 'daily work stays on Starter');
-  const cap = await call('/api/billing/plan', { token: t, json: { tier: 'starter', teams: 4 } });
-  assert.equal(cap.status, 400); assert.match(cap.body.error, /up to 3 teams/);
-  assert.equal((await call('/api/billing/plan', { token: t, json: { tier: 'growth', teams: 21 } })).status, 400);
+  assert.match((await call('/api/rcpa', { token: t })).body.error, /Growth plan/);
+  assert.match((await call('/api/invoices', { token: t })).body.error, /add-on/);
+  for (const path of ['/api/visits', '/api/attendance', '/api/expenses', '/api/leaves', '/api/products', '/api/doctors']) assert.equal((await call(path, { token: t })).status, 200, path);
 });
 
-test('the trial includes every Growth feature; Billing is no longer offered', async () => {
+test('the trial includes every feature, and the add-ons are offered', async () => {
   const tb = await login(B);
-  const b = (await call('/api/billing', { token: tb })).body;
-  assert.equal(b.addons, undefined);
-  assert.equal((await call('/api/billing/addons', { token: tb, json: { code: 'billing', enabled: true } })).status, 404);
+  assert.deepEqual((await call('/api/auth/me', { token: tb })).body.addons, ['billing', 'insights', 'payslips']);
+  assert.deepEqual((await call('/api/billing', { token: tb })).body.addons.map((a) => a.code), ['billing', 'payslips']);
 });
 
 test('the user limit follows the plan seats', async () => {
   const t = await login(A);
   const r = await call('/api/users', { token: t, json: { username: 'third', password: 'third-password-1', fullName: 'Third', role: 'L1' } });
-  assert.equal(r.status, 402, '9 seats on one Starter team are in use');
-  assert.match(r.body.error, /team or extra reps/);
+  assert.equal(r.status, 402, 'the plan has 6 users');
+  assert.match(r.body.error, /Add users to your plan/);
 });
 
 test('failed payment: grace period keeps writing allowed, then read-only; paying again is always possible', async () => {
@@ -320,7 +343,7 @@ test('cancel: stays usable until the paid period ends, then read-only', async ()
 
 test('cancelling before the first charge during the trial does not cut the trial short', async () => {
   const tb = await login(B);
-  const r = await call('/api/billing/subscribe', { token: tb, json: { tier: 'growth', teams: 1 } });
+  const r = await call('/api/billing/subscribe', { token: tb, json: { tier: 'growth', users: 10 } });
   const id = r.body.subscriptionId;
   await webhook('subscription.authenticated', subEntity(id, { status: 'authenticated', quantity: 3 }));
   assert.equal((await call('/api/billing/cancel', { token: tb, json: {} })).status, 200);
@@ -335,7 +358,7 @@ test('payments are switched off cleanly when Razorpay is not configured', async 
   const saved = config.RAZORPAY_KEY_ID;
   config.RAZORPAY_KEY_ID = undefined; // the plan id is optional now: plans are created per price
   const t = await login(B);
-  assert.equal((await call('/api/billing/subscribe', { token: t, json: { tier: 'starter', teams: 1 } })).status, 503);
+  assert.equal((await call('/api/billing/subscribe', { token: t, json: { tier: 'starter', users: 5 } })).status, 503);
   assert.equal((await call('/api/billing', { token: t })).body.enabled, false);
   config.RAZORPAY_KEY_ID = saved;
 });

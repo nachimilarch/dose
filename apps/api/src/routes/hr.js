@@ -243,7 +243,7 @@ router.get('/payslips/:id/html', async (req, res) => {
 // ---------- compliance ----------
 export const gradeOf = (pct) => (pct >= 100 ? 'A+' : pct >= 90 ? 'A' : pct >= 75 ? 'B' : pct >= 60 ? 'C' : 'D');
 
-router.get('/hr/compliance', manager, async (req, res) => {
+router.get('/hr/compliance', requireAddon('insights'), manager, async (req, res) => {
   const q = z.object({ month: monthStr.default(todayIST().slice(0, 7)) }).safeParse(req.query);
   if (!q.success) return bad(res, q);
   const vis = await visibleIds(req);

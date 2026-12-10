@@ -47,7 +47,10 @@ before(async () => {
   const mk = async (username, role, managerIds = []) => (await post('/api/users', admin, { username, password: PW, fullName: `${username} person`, role, managerIds })).body.id;
   id.mgr = await mk('dmgr', 'L2'); id.rep = await mk('drep', 'L1', [id.mgr]);
   mgr = await login(C, 'dmgr'); rep = await login(C, 'drep');
-  // Billing is no longer sold: new companies don't have it; companies that already had it keep it (set here directly).
+  // Billing is a per-user add-on. The free trial includes it; without it the API refuses with ADDON_REQUIRED.
+  assert.deepEqual((await call('/api/auth/me', { token: admin })).body.addons, ['billing', 'insights', 'payslips'], 'the trial includes Billing');
+  await platform.query("DELETE oa FROM org_addons oa JOIN organizations o ON o.id = oa.org_id WHERE o.slug = ? AND oa.addon_code = 'billing'", [C]);
+  (await import('../src/billing/pricing.js')).clearAddonCache();
   const gated = await call('/api/invoices', { token: admin });
   assert.equal(gated.status, 403); assert.equal(gated.body.code, 'ADDON_REQUIRED');
   await platform.query("INSERT IGNORE INTO org_addons (org_id, addon_code) SELECT id, 'billing' FROM organizations WHERE slug IN (?, 'dist-two')", [C]);

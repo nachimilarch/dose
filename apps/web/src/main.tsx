@@ -106,7 +106,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/setup/classic" element={<Gate><Setup /></Gate>} />
             <Route element={<Gate><Shell /></Gate>}>
               <Route index element={<HomeOrSetup />} />
-              <Route path="compliance" element={<NeedsAddon code="insights"><Compliance /></NeedsAddon>} />
+              <Route path="compliance" element={<NeedsAddon code="insights" feature="Compliance"><Compliance /></NeedsAddon>} />
               <Route path="products" element={<Products />} />
               <Route path="products/:id/detailing" element={<Detailing />} />
               <Route path="doctors" element={<Doctors />} />
@@ -117,22 +117,22 @@ createRoot(document.getElementById('root')!).render(
               <Route path="visits" element={<Visits />} />
               <Route path="attendance" element={<Attendance />} />
               <Route path="claims" element={<Claims />} />
-              <Route path="targets" element={<NeedsAddon code="insights"><Targets /></NeedsAddon>} />
+              <Route path="targets" element={<NeedsAddon code="insights" feature="Targets"><Targets /></NeedsAddon>} />
               <Route path="planning" element={<Planning />} />
               <Route path="items" element={<Items />} />
-              <Route path="coverage" element={<NeedsAddon code="insights"><Coverage /></NeedsAddon>} />
-              <Route path="rollup" element={<NeedsAddon code="insights"><Rollup /></NeedsAddon>} />
+              <Route path="coverage" element={<NeedsAddon code="insights" feature="Coverage"><Coverage /></NeedsAddon>} />
+              <Route path="rollup" element={<NeedsAddon code="insights" feature="Roll-up"><Rollup /></NeedsAddon>} />
               <Route path="chemist-calls" element={<ChemistCalls />} />
               <Route path="chemist-call/:chemistId" element={<ChemistCall />} />
-              <Route path="rcpa" element={<Rcpa />} />
-              <Route path="campaigns" element={<Campaigns />} />
-              <Route path="secondary" element={<NeedsAddon code="insights"><Secondary /></NeedsAddon>} />
+              <Route path="rcpa" element={<NeedsAddon code="insights" feature="RCPA"><Rcpa /></NeedsAddon>} />
+              <Route path="campaigns" element={<NeedsAddon code="insights" feature="Campaigns"><Campaigns /></NeedsAddon>} />
+              <Route path="secondary" element={<NeedsAddon code="insights" feature="Secondary sales"><Secondary /></NeedsAddon>} />
               <Route path="corrections" element={<Corrections />} />
               <Route path="payslips" element={<NeedsAddon code="payslips"><MyPayslips /></NeedsAddon>} />
               <Route path="notifications" element={<Notifications />} />
-              <Route path="assistant" element={<Assistant />} />
-              <Route path="reports" element={<Managers><Reports /></Managers>} />
-              <Route path="map" element={<Managers><NeedsAddon code="insights"><LiveMap /></NeedsAddon></Managers>} />
+              <Route path="assistant" element={<NeedsAddon code="insights" feature="The AI assistant"><Assistant /></NeedsAddon>} />
+              <Route path="reports" element={<Managers><NeedsAddon code="insights" feature="Reports"><Reports /></NeedsAddon></Managers>} />
+              <Route path="map" element={<Managers><NeedsAddon code="insights" feature="Live map"><LiveMap /></NeedsAddon></Managers>} />
               <Route path="invoices" element={<Managers><NeedsAddon code="billing"><Invoices /></NeedsAddon></Managers>} />
               <Route path="sales-reports" element={<Managers><NeedsAddon code="billing"><SalesReports /></NeedsAddon></Managers>} />
               <Route path="stock" element={<Managers><NeedsAddon code="billing"><Stock /></NeedsAddon></Managers>} />

@@ -52,12 +52,13 @@ test('sign-up starts in setup: no trial clock yet, admin only, 30-day trial once
   assert.equal(me.setupPending, true);
   let o = (await call('/api/onboarding', { token: admin })).body;
   assert.equal(o.inSetup, true); assert.equal(o.trialEndsAt, null); assert.equal(o.trialDays, 30);
-  assert.deepEqual(o.pricing.tiers.map((t) => [t.code, t.teamListPaise, t.maxTeams]), [['starter', 249900, 3], ['growth', 399900, 20]]);
-  assert.equal(o.pricing.teamReps, 8);
+  assert.deepEqual(o.pricing.tiers.map((t) => [t.code, t.userListPaise, t.minUsers, t.maxUsers]), [['starter', 29900, 5, 15], ['growth', 49900, 10, null], ['enterprise', 79900, 50, null]]);
+  assert.deepEqual(o.pricing.addons.map((a) => [a.code, a.userListPaise]), [['billing', 9900], ['payslips', 9900]]);
+  assert.equal(o.pricing.annualDiscountPercent, 15);
   assert.deepEqual(Object.fromEntries(Object.entries(o.steps).map(([k, v]) => [k, v.done])), { company: true, products: false, detailing: false, team: false, doctors: false });
   let r = await post('/api/onboarding/complete', admin, {});
   assert.equal(r.status, 409); assert.deepEqual(r.body.missing, ['products', 'detailing', 'team', 'doctors']);
-  assert.equal((await post('/api/billing/subscribe', admin, { tier: 'starter', teams: 1 })).status, 409, 'no subscribing before setup is done');
+  assert.equal((await post('/api/billing/subscribe', admin, { tier: 'starter', users: 5 })).status, 409, 'no subscribing before setup is done');
 
   // products + a slide
   const pid = (await post('/api/products', admin, { name: 'Folicare', code: 'FOL' })).body.id;
@@ -86,7 +87,7 @@ test('sign-up starts in setup: no trial clock yet, admin only, 30-day trial once
   const days = (r.body.trialEndsAt - Date.now()) / 86400000;
   assert.ok(days > 29.9 && days <= 30.01, `trial of ${days} days`);
   assert.equal((await post('/api/onboarding/complete', admin, {})).status, 409, 'only once');
-  assert.deepEqual((await call('/api/auth/me', { token: admin })).body.addons, ['insights', 'payslips'], 'the trial has every Growth feature');
+  assert.deepEqual((await call('/api/auth/me', { token: admin })).body.addons, ['billing', 'insights', 'payslips'], 'the trial has every feature, add-ons included');
   assert.equal((await call('/api/auth/me', { token: admin })).body.setupPending, false);
   assert.equal((await call('/api/doctors', { token: rep })).status, 200, 'the team is in once the trial starts');
   const b = (await call('/api/billing', { token: admin })).body;
