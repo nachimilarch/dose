@@ -49,7 +49,7 @@ export const KEEP = [
   'call_plans.created_by', 'campaigns.created_by', 'campaign_coverage.recorded_by', 'chemist_orders.cancelled_by',
   'dcr_visits.joint_work_user_id',
   'doctors.added_by', 'doctors.location_set_by', 'chemists.location_set_by',
-  'detailing_assets.uploaded_by', 'import_jobs.created_by',
+  'detailing_assets.uploaded_by', 'doctor_detail_picks.updated_by', 'import_jobs.created_by',
   'reassignments.to_user_id', 'reassignments.initiated_by',
   'audit_log.user_id',
   'privacy_requests.created_by', 'privacy_requests.handled_by',

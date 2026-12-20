@@ -12,7 +12,9 @@ type Slide = { id: number; url: string };
 type Product = { id: number; name: string; slides: Slide[] };
 type Kit = {
   doctor: { id: number; name: string; category: string | null; speciality: string | null; area: string | null; address: string | null; latitude: number | null; longitude: number | null; locationSetAt: string | null; locationSetBy: string | null };
-  canReport: boolean; radiusM: number; products: Product[]; reportedToday: { visitId: number; time: string } | null;
+  canReport: boolean; radiusM: number; products: Product[];
+  detailPick?: number[]; // products ticked on the last reported call to this doctor (empty on a first call)
+  reportedToday: { visitId: number; time: string } | null;
   items?: { id: number; kind: string; name: string; stock: number }[];
 };
 export type Fix = { lat: number; lng: number; accuracy: number };
@@ -94,21 +96,24 @@ export function VisitFlow() {
   }, [doctorId, toast, me]);
   useEffect(() => { setKit(null); setShown([]); setResult(null); load(); }, [load]);
 
-  // Start with every product ticked, or with what this rep chose for this doctor last time.
+  // Tick the products remembered for this doctor from the last reported call. On a first call nothing is ticked
+  // (unless there is only one product), so the rep picks what suits this doctor; that choice is saved with the report.
+  const [remembered, setRemembered] = useState(false);
   useEffect(() => {
     if (!kit) return;
     const ids = kit.products.map((p) => p.id);
-    let saved: number[] | null = null;
-    try { saved = JSON.parse(localStorage.getItem(`dose.detailPick.${kit.doctor.id}`) || 'null'); } catch { saved = null; }
-    const keep = saved ? ids.filter((i) => saved!.includes(i)) : [];
-    setPicked(keep.length ? keep : ids);
+    let keep = (kit.detailPick ?? []).filter((i) => ids.includes(i));
+    if (!keep.length) {
+      // Choices kept on this phone before the server remembered them.
+      let saved: number[] | null = null;
+      try { saved = JSON.parse(localStorage.getItem(`dose.detailPick.${kit.doctor.id}`) || 'null'); } catch { saved = null; }
+      keep = Array.isArray(saved) ? ids.filter((i) => saved!.includes(i)) : [];
+    }
+    setRemembered(keep.length > 0);
+    setPicked(keep.length ? keep : ids.length === 1 ? ids : []);
   }, [kit]);
-  const togglePick = (id: number) => setPicked((list) => {
-    const next = list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
-    try { localStorage.setItem(`dose.detailPick.${kit!.doctor.id}`, JSON.stringify(next)); } catch { /* storage unavailable */ }
-    return next;
-  });
-  const setAllPicked = (on: boolean) => { const next = on ? kit!.products.map((p) => p.id) : []; setPicked(next); try { localStorage.setItem(`dose.detailPick.${kit!.doctor.id}`, JSON.stringify(next)); } catch { /* storage unavailable */ } };
+  const togglePick = (id: number) => setPicked((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
+  const setAllPicked = (on: boolean) => setPicked(on ? kit!.products.map((p) => p.id) : []);
 
   if (!kit) return null;
   const chosen = kit.products.filter((p) => picked.includes(p.id));
@@ -138,6 +143,9 @@ export function VisitFlow() {
           {kit.canReport && kit.products.length > 0 && (
             <fieldset className="pick-products">
               <legend>Products to detail <span className="muted">({chosen.length} of {kit.products.length} selected)</span></legend>
+              <p className="muted" style={{ fontSize: 13, margin: '0 0 8px' }}>{remembered
+                ? 'Ticked from your last call to this doctor. Change it if needed: what you report with is remembered for next time.'
+                : 'First call: tick only the products for this doctor. They will be ticked for you on the next call.'}</p>
               {kit.products.length > 1 && <div className="pick-all"><button type="button" className="linklike" onClick={() => setAllPicked(true)}>Select all</button> · <button type="button" className="linklike" onClick={() => setAllPicked(false)}>Clear</button></div>}
               <div className="pick-list">
                 {kit.products.map((p) => (
@@ -168,7 +176,7 @@ export function VisitFlow() {
       )}
 
       {step === 'check' && (
-        <CheckStep kit={kit} productIds={shown} onBackToDetail={chosen.length ? () => setStep('detail') : undefined}
+        <CheckStep kit={kit} productIds={shown} pickIds={kit.products.filter((p) => picked.includes(p.id)).map((p) => p.id)} onBackToDetail={chosen.length ? () => setStep('detail') : undefined}
           onReset={async () => { await load(); setStep('pin'); }}
           onReported={(r) => { setResult(r); setStep('done'); }} />
       )}
@@ -319,8 +327,8 @@ function enterFullScreen() {
 }
 
 // ---------- step: geofence check, then report ----------
-function CheckStep({ kit, productIds, onBackToDetail, onReset, onReported }: {
-  kit: Kit; productIds: number[]; onBackToDetail?: () => void; onReset: () => void; onReported: (r: { distanceM: number; time: string; queued?: boolean }) => void;
+function CheckStep({ kit, productIds, pickIds, onBackToDetail, onReset, onReported }: {
+  kit: Kit; productIds: number[]; pickIds: number[]; onBackToDetail?: () => void; onReset: () => void; onReported: (r: { distanceM: number; time: string; queued?: boolean }) => void;
 }) {
   const toast = useToast();
   const { me } = useAuth();
@@ -339,7 +347,9 @@ function CheckStep({ kit, productIds, onBackToDetail, onReset, onReported }: {
     if (!fix) return;
     setBusy(true); setServerMsg('');
     const when = new Date();
-    const json = { doctorId: d.id, lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, productIds, outcome: outcome.trim() || undefined, clientRef: crypto.randomUUID(),
+    const json = { doctorId: d.id, lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, productIds,
+      detailPick: pickIds.length ? pickIds : undefined, // remembered for this doctor's next call
+      outcome: outcome.trim() || undefined, clientRef: crypto.randomUUID(),
       // When the call really happened, so a report sent later still lands on the right day and time.
       visitDate: istDate(when), visitTime: istTime(when).slice(0, 8),
       items: Object.entries(give).filter(([, q]) => q > 0).map(([itemId, qty]) => ({ itemId: Number(itemId), qty })) };

@@ -215,6 +215,64 @@ test('Cipher2.0 parity: reps keep their own doctor list; managers plan and repor
   assert.equal((await call(`/api/doctors/${mine}/assignments/${ids.rep}`, { token: rep2, method: 'DELETE' })).status, 403);
 });
 
+test('detailing memory: the products ticked for a doctor are remembered and ticked again next call', async () => {
+  const put = (path, token, json) => call(path, { token, method: 'PUT', json });
+  const post = (path, token, json) => call(path, { token, method: 'POST', json });
+  const kit = async (doc, token = rep) => (await call(`/api/doctors/${doc}/visit-kit`, { token })).body;
+  const png = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000000', 'hex');
+  const prods = [];
+  for (const name of ['Paedi A', 'Paedi B', 'Paedi C']) {
+    const id = (await post('/api/products', admin, { name, code: name.replace(' ', '') })).body.id;
+    const fd = new FormData(); fd.append('images', new Blob([png], { type: 'image/png' }), 's.png');
+    await fetch(`${base}/api/products/${id}/detailing`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: fd });
+    await put(`/api/products/${id}/detailing-setup`, admin, { specialities: ['Paediatrics'] });
+    prods.push(id);
+  }
+  const [a, b, c] = prods;
+  const docA = (await post('/api/doctors', admin, { name: 'Dr Paed One', speciality: 'Paediatrics', assignTo: [ids.rep] })).body.id;
+  const docB = (await post('/api/doctors', admin, { name: 'Dr Paed Two', speciality: 'Paediatrics', assignTo: [ids.rep] })).body.id;
+  for (const d of [docA, docB]) await put(`/api/doctors/${d}/location`, rep, { ...AT, accuracy: 5 });
+
+  // First call: nothing remembered yet, the whole speciality kit is offered.
+  let k = await kit(docA);
+  assert.ok([a, b, c].every((id) => k.products.some((p) => p.id === id)));
+  assert.deepEqual(k.detailPick, []);
+
+  // The rep ticks B and A (in that order) but only gets through A's slides: the ticked set is what is remembered.
+  assert.equal((await post('/api/visits', rep, { ...NEAR, doctorId: docA, productIds: [a], detailPick: [b, a] })).status, 201);
+  assert.deepEqual((await kit(docA)).detailPick, [b, a]);
+  assert.deepEqual((await kit(docA, mgr)).detailPick, [b, a], 'remembered for the doctor, not only for the rep');
+  assert.deepEqual((await kit(docB)).detailPick, [], 'another doctor keeps its own memory');
+  // The visit itself still records what was actually shown.
+  assert.equal((await call(`/api/visits?doctorId=${docA}`, { token: rep })).body[0].products, 'Paedi A');
+
+  // Changing the selection on a later call replaces the stored set.
+  assert.equal((await post('/api/visits', mgr, { ...NEAR, doctorId: docA, productIds: [c], detailPick: [c] })).status, 201);
+  assert.deepEqual((await kit(docA)).detailPick, [c]);
+
+  // An unknown product is refused and leaves the memory alone.
+  const bad = await post('/api/visits', rep, { ...NEAR, doctorId: docA, visitDate: daysAgo(2), productIds: [c], detailPick: [999999] });
+  assert.equal(bad.status, 400);
+  assert.deepEqual((await kit(docA)).detailPick, [c]);
+
+  // Older apps send no detailPick: what was shown is remembered. A call with nothing detailed keeps the last set.
+  assert.equal((await post('/api/visits', rep, { ...NEAR, doctorId: docA, visitDate: daysAgo(3), productIds: [a, c] })).status, 201);
+  assert.deepEqual((await kit(docA)).detailPick, [a, c]);
+  assert.equal((await post('/api/visits', rep, { ...NEAR, doctorId: docA, visitDate: daysAgo(4) })).status, 201);
+  assert.deepEqual((await kit(docA)).detailPick, [a, c]);
+
+  // A remembered product that is no longer in this doctor's kit is not ticked.
+  await put(`/api/products/${a}/detailing-setup`, admin, { specialities: ['Ortho'] });
+  assert.deepEqual((await kit(docA)).detailPick, [c]);
+
+  // Another company has its own doctors and memory.
+  const od = (await post('/api/doctors', other, { name: 'Dr Elsewhere', speciality: 'Paediatrics' })).body.id;
+  await put(`/api/doctors/${od}/location`, other, { ...AT, accuracy: 5 });
+  assert.deepEqual((await kit(od, other)).detailPick, []);
+  assert.equal((await post('/api/visits', other, { ...AT, doctorId: od, detailPick: [c] })).status, 400, 'a product id from another company is not accepted');
+  assert.deepEqual((await kit(od, other)).detailPick, []);
+});
+
 test('Cipher2.0 parity: home dashboard, compliance report, work-type clock-in', async () => {
   const types = (await call('/api/attendance/work-types', { token: rep })).body;
   assert.deepEqual(types, { field: ['Doctor Calls', 'POB Visits', 'Payments Collection'], nonField: ['Meeting Day', 'Doctor Conference Day', 'Camp Setup'] });
