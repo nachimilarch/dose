@@ -102,13 +102,9 @@ export function VisitFlow() {
   useEffect(() => {
     if (!kit) return;
     const ids = kit.products.map((p) => p.id);
-    let keep = (kit.detailPick ?? []).filter((i) => ids.includes(i));
-    if (!keep.length) {
-      // Choices kept on this phone before the server remembered them.
-      let saved: number[] | null = null;
-      try { saved = JSON.parse(localStorage.getItem(`dose.detailPick.${kit.doctor.id}`) || 'null'); } catch { saved = null; }
-      keep = Array.isArray(saved) ? ids.filter((i) => saved!.includes(i)) : [];
-    }
+    // Saved in the company database with each report (doctor_detail_picks), so it follows the doctor across phones and people.
+    const keep = (kit.detailPick ?? []).filter((i) => ids.includes(i));
+    try { localStorage.removeItem(`dose.detailPick.${kit.doctor.id}`); } catch { /* old per-phone copy, no longer used */ }
     setRemembered(keep.length > 0);
     setPicked(keep.length ? keep : ids.length === 1 ? ids : []);
   }, [kit]);
