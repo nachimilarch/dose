@@ -201,10 +201,19 @@ const visitSchema = z.object({
   lng: lng,
   accuracy: z.number().min(0).max(100000).optional(),
   productIds: z.array(z.number().int().positive()).max(50).default([]),
+  // The products the rep ticked for this doctor (productIds is what was actually shown). Remembered per doctor and
+  // ticked again on the next call. Older apps do not send it: then what was shown is remembered.
+  detailPick: z.array(z.number().int().positive()).max(50).optional(),
   clientRef: z.string().trim().min(8).max(40).optional(),
   // Samples, gifts and literature handed over in this call; taken out of the rep's stock.
   items: z.array(z.object({ itemId: z.number().int().positive(), qty: z.number().int().min(1).max(10000) })).max(30).default([]),
 });
+
+/** Replace the products remembered for a doctor (see db/tenant/021_doctor_detail_picks.sql). */
+export async function rememberDetailPick(conn, doctorId, productIds, userId) {
+  await conn.query('DELETE FROM doctor_detail_picks WHERE doctor_id = ?', [doctorId]);
+  await conn.query('INSERT INTO doctor_detail_picks (doctor_id, product_id, position, updated_by) VALUES ?', [productIds.map((pid, i) => [doctorId, pid, i, userId])]);
+}
 
 router.post('/visits', async (req, res) => {
   const p = visitSchema.safeParse(req.body);
@@ -252,9 +261,11 @@ router.post('/visits', async (req, res) => {
     if (!j) return res.status(400).json({ error: 'Joint-work user not found' });
   }
   const productIds = [...new Set(d.productIds)];
-  if (productIds.length) {
-    const [found] = await req.db.query('SELECT id FROM products WHERE id IN (?)', [productIds]);
-    if (found.length !== productIds.length) return res.status(400).json({ error: 'Unknown product in the detailing list' });
+  const pick = [...new Set(d.detailPick ?? productIds)];
+  const allIds = [...new Set([...productIds, ...pick])];
+  if (allIds.length) {
+    const [found] = await req.db.query('SELECT id FROM products WHERE id IN (?)', [allIds]);
+    if (found.length !== allIds.length) return res.status(400).json({ error: 'Unknown product in the detailing list' });
   }
   const [[plan]] = await req.db.query('SELECT id FROM call_plans WHERE user_id = ? AND doctor_id = ? AND plan_date = ?', [req.user.id, d.doctorId, date]);
 
@@ -270,6 +281,8 @@ router.post('/visits', async (req, res) => {
     );
     id = r.insertId;
     if (productIds.length) await conn.query('INSERT INTO dcr_visit_products (visit_id, product_id, position) VALUES ?', [productIds.map((pid, i) => [id, pid, i])]);
+    // Remember this doctor's products for the next call. An empty pick (nothing to detail) keeps the last one.
+    if (pick.length) await rememberDetailPick(conn, d.doctorId, pick, req.user.id);
     await giveItems(conn, req.user.id, id, d.items);
     await conn.commit();
   } catch (e) {

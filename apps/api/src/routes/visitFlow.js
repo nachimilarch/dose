@@ -89,6 +89,10 @@ router.get('/doctors/:id/visit-kit', async (req, res) => {
   if (products.length) {
     [slides] = await req.db.query('SELECT id, product_id FROM detailing_assets WHERE product_id IN (?) ORDER BY sort_order, id', [products.map((p) => p.id)]);
   }
+  // The products ticked on the last reported call to this doctor, still in this doctor's kit. Empty on a first call.
+  const [picks] = await req.db.query('SELECT product_id FROM doctor_detail_picks WHERE doctor_id = ? ORDER BY position, product_id', [d.id]);
+  const inKit = new Set(products.map((p) => p.id));
+  const detailPick = picks.map((r) => r.product_id).filter((pid) => inKit.has(pid));
   const [[done]] = await req.db.query('SELECT id, visit_time FROM dcr_visits WHERE user_id = ? AND doctor_id = ? AND visit_date = ?', [req.user.id, d.id, todayIST()]);
   // What the rep holds that can be handed over in this call.
   const [items] = await req.db.query(
@@ -102,6 +106,7 @@ router.get('/doctors/:id/visit-kit', async (req, res) => {
     canReport: a.own,
     radiusM: await geofenceRadius(req.db),
     products: products.map((p) => ({ id: p.id, name: p.name, slides: slides.filter((s) => s.product_id === p.id).map((s) => ({ id: s.id, url: `/api/detailing/${s.id}/file` })) })),
+    detailPick,
     reportedToday: done ? { visitId: done.id, time: done.visit_time } : null,
   });
 });
