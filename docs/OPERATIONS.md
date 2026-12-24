@@ -23,7 +23,10 @@ Files are encrypted before they leave the server. The nightly job opens each new
 - An outside monitor (any uptime service) on `https://<host>/api/health`, every 5 minutes. It answers 503 when the database is down.
   The server cannot report its own death, so this one is not optional.
 
-## 3. Cron (India time)
+## 3. Node version and cron (India time)
+DOSE needs Node 22. Other apps on the server use its default Node, so DOSE has its own at `/opt/node22/bin/node`:
+pm2 must run `dose-api` with it, and so must every DOSE cron line below (`node` there means that path).
+`deploy-ec2.sh` checks this and stops if it is not so. Do not remove `/opt/node22`.
 ```
 0 2 * * *    cd <apps/api> && node scripts/backup-tenants.js    # back up, check, copy off-site
 30 2 * * *   cd <apps/api> && node scripts/apply-retention.js   # delete what is past its keep-for date

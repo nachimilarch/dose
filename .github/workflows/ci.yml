@@ -9,18 +9,24 @@ jobs:
   api:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # MySQL 8.0 is what the server runs; its logins work differently from MariaDB's.
+        db: ['mysql:8.0', 'mariadb:10.11']
     defaults: { run: { working-directory: apps/api } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: apps/api/package-lock.json }
       # On the host network, so the per-company database users (allowed only from 127.0.0.1) can connect as they do on the server.
-      - name: Start MariaDB
+      - name: Start the database
         run: |
           sudo systemctl stop mysql 2>/dev/null || true
-          docker run -d --name db --network host -e MARIADB_ROOT_PASSWORD=ci-only mariadb:10.11 --skip-name-resolve
-          for i in $(seq 60); do docker exec db mariadb -h127.0.0.1 -uroot -pci-only -e 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
-          docker exec db mariadb -h127.0.0.1 -uroot -pci-only -e "CREATE USER cipher_admin@'%' IDENTIFIED BY 'devpass'; GRANT ALL ON *.* TO cipher_admin@'%' WITH GRANT OPTION"
+          cli=${{ startsWith(matrix.db, 'mysql') && 'mysql' || 'mariadb' }}
+          docker run -d --name db --network host -e MYSQL_ROOT_PASSWORD=ci-only -e MARIADB_ROOT_PASSWORD=ci-only ${{ matrix.db }} --skip-name-resolve
+          for i in $(seq 90); do docker exec db $cli -h127.0.0.1 -uroot -pci-only -e 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
+          docker exec db $cli -h127.0.0.1 -uroot -pci-only -e "CREATE USER cipher_admin@'%' IDENTIFIED BY 'devpass'; GRANT ALL ON *.* TO cipher_admin@'%' WITH GRANT OPTION"
       - run: npm ci
       - run: npm test
       - run: npm audit --omit=dev --audit-level=high

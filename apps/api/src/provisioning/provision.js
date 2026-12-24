@@ -6,6 +6,7 @@ import { platform, provisionerConnection } from '../db/platform.js';
 import { applyMigrations } from '../db/migrator.js';
 import { encrypt, randomToken } from '../crypto.js';
 import { RETENTION } from '../lib/retention.js';
+import { dbServer } from '../db/server.js';
 
 const RESERVED_SLUGS = new Set(['admin', 'api', 'www', 'app', 'platform', 'support', 'billing', 'static', 'files', 'login', 'signup', 'cipher', 'test']);
 
@@ -94,8 +95,7 @@ export async function provisionOrganization({ name, slug, adminName, adminUserna
 
     // Seed through the company's own restricted user, which also proves the grants work.
     const tenant = await mysql.createConnection({
-      host: config.PLATFORM_DB_HOST,
-      port: config.PLATFORM_DB_PORT,
+      ...dbServer,
       user: dbUser,
       password: dbPass,
       database: dbName,
