@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useAuth } from '../auth';
 import { errMsg } from '../components/ui';
@@ -8,7 +9,7 @@ const IDEAS = ['How am I doing this month?', 'Who needs attention in the team?',
 
 export function Assistant() {
   const { me } = useAuth();
-  const [status, setStatus] = useState<{ enabled: boolean; dailyLimit: number; used: number } | null>(null);
+  const [status, setStatus] = useState<{ enabled: boolean; available: boolean; companyAllows: boolean; dailyLimit: number; used: number } | null>(null);
   const [msgs, setMsgs] = useState<Msg[]>([]); const [text, setText] = useState(''); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { api<typeof status>('/ai/status').then(setStatus).catch(() => {}); }, []);
@@ -26,7 +27,9 @@ export function Assistant() {
     } catch (e) { setError(errMsg(e)); } finally { setBusy(false); }
   }
   function submit(e: FormEvent) { e.preventDefault(); const q = text.trim(); if (q) { setText(''); ask(q); } }
-  if (status && !status.enabled) return (<><div className="page-head"><div><h1>Assistant</h1></div></div><section className="panel pad"><p>The assistant is not switched on for this service yet. Ask your DOSE administrator to enable it.</p></section></>);
+  if (status && !status.enabled) return (<><div className="page-head"><div><h1>Assistant</h1></div></div><section className="panel pad">{!status.available ? <p>The assistant is not available on this service yet.</p>
+    : me?.user.role === 'admin' ? <p>The assistant is off for your company. It sends questions and work figures to an AI provider outside India, so an admin decides. <Link to="/privacy-tools">Read what is sent and turn it on</Link></p>
+    : <p>The assistant is off for your company. An administrator can turn it on.</p>}</section></>);
   return (
     <>
       <div className="page-head"><div><h1>Assistant</h1><p className="muted">Ask about {me?.user.role === 'L1' ? 'your' : "your team's"} calls, reporting, RCPA and targets. It only sees what you are allowed to see.{status ? ` ${Math.max(0, status.dailyLimit - status.used)} questions left today.` : ''}</p></div>

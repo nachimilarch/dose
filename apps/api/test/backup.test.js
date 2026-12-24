@@ -126,7 +126,7 @@ test('company data export: admin only, no password hashes, not restorable', asyn
   fs.writeFileSync(f, Buffer.from(await res.arrayBuffer()));
   const tar = await import('tar');
   const names = [];
-  await tar.t({ file: f, onReadEntry: (e) => names.push(e.path) });
+  await tar.t({ file: f, onEntry: (e) => names.push(e.path) });
   assert.ok(names.some((n) => n.endsWith('data/products.ndjson')));
   assert.ok(names.some((n) => n.endsWith('manifest.json')));
   await tar.x({ file: f, cwd: dir });

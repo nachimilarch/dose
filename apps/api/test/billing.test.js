@@ -93,7 +93,7 @@ test('new company starts on a 30-day trial with everything; per-user plans are p
   assert.deepEqual(b.tiers.map((x) => [x.code, x.userListPaise, x.userChargePaise, x.minUsers, x.maxUsers, x.selfServe]),
     [['starter', 29900, 35282, 1, 15, true], ['growth', 49900, 58882, 5, null, true], ['enterprise', 79900, 94282, 50, null, false]]);
   assert.deepEqual(b.tiers.find((x) => x.code === 'enterprise').cycles, ['annual']);
-  assert.deepEqual(b.tiers.find((x) => x.code === 'enterprise').planned, ['Two-factor sign-in for admins'], 'not built yet, so listed as planned');
+  assert.deepEqual(b.tiers.find((x) => x.code === 'enterprise').planned, [], 'nothing is promised that is not built');
   assert.deepEqual(b.addons.map((x) => [x.code, x.userListPaise, x.userChargePaise]), [['billing', 9900, 11682], ['payslips', 9900, 11682]]);
   assert.equal(b.annualDiscountPercent, 15);
   assert.equal(b.minBilledUsers, 1);
@@ -112,8 +112,8 @@ test('new company starts on a 30-day trial with everything; per-user plans are p
 
 test('only admins can use billing', async () => {
   const ta = await login(A);
-  await call('/api/users', { token: ta, json: { username: 'olive', password: 'olive-password-1', fullName: 'Olive', role: 'L1' } });
-  const to = await login({ company: A.company, username: 'olive', password: 'olive-password-1' });
+  await call('/api/users', { token: ta, json: { username: 'olive', password: 'long-enough-pw-1', fullName: 'Olive', role: 'L1' } });
+  const to = await login({ company: A.company, username: 'olive', password: 'long-enough-pw-1' });
   assert.equal((await call('/api/billing', { token: to })).status, 403);
   assert.equal((await call('/api/billing/subscribe', { token: to, json: { tier: 'starter', users: 5 } })).status, 403);
   assert.equal((await call('/api/billing')).status, 401);
@@ -227,6 +227,24 @@ test('invoices are private to the company and escape company-supplied text', asy
   assert.deepEqual((await call('/api/billing', { token: tb })).body.payments, [], 'other company sees none of these payments');
 });
 
+test('a refund gets one GST credit note, private to the company, and notes add up to the invoice exactly', async () => {
+  const refund = (id, amount, payment_id = 'pay_A1') => {
+    const raw = JSON.stringify({ event: 'refund.processed', payload: { refund: { entity: { id, payment_id, amount, created_at: now() } }, payment: { entity: { id: payment_id } } } });
+    return call('/api/webhooks/razorpay', { raw, method: 'POST', headers: { 'x-razorpay-signature': crypto.createHmac('sha256', 'whsec_test').update(raw).digest('hex'), 'x-razorpay-event-id': `evt_${++evtN}`, 'content-type': 'application/json' } });
+  };
+  assert.equal((await refund('rfnd_x', 100, 'pay_not_ours')).body.result, 'ignored (unknown payment)');
+  assert.equal((await refund('rfnd_1', 100001)).body.result, 'refund.processed');
+  await refund('rfnd_1', 100001); // sent again
+  await refund('rfnd_2', 499500 - 100001);
+  const t = await login(A), notes = (await call('/api/billing', { token: t })).body.creditNotes;
+  assert.deepEqual(notes.map((n) => [n.number, n.amountPaise]).reverse(), [[`CCN/${financialYear()}/000001`, 100001], [`CCN/${financialYear()}/000002`, 399499]]);
+  const [[sum]] = await platform.query("SELECT SUM(c.base_paise) AS b, SUM(c.gst_paise) AS g, MAX(p.base_paise) AS pb, MAX(p.gst_paise) AS pg FROM credit_notes c JOIN payments p ON p.id = c.payment_id WHERE p.razorpay_payment_id = 'pay_A1'");
+  assert.deepEqual([Number(sum.b), Number(sum.g)], [Number(sum.pb), Number(sum.pg)]);
+  const html = await call(`/api/billing/credit-notes/${notes[0].id}`, { token: t });
+  assert.match(html.body, /Credit note/); assert.match(html.body, new RegExp(`Against tax invoice CIP/${financialYear()}/000001`));
+  assert.equal((await call(`/api/billing/credit-notes/${notes[0].id}`, { token: await login(B) })).status, 404);
+});
+
 test('plan changes: more applies now (Growth + Payslips), less at cycle end, below active users refused, UPI explained', async () => {
   const t = await login(A);
   assert.equal((await call('/api/my/payslips', { token: t })).body.code, 'ADDON_REQUIRED', 'Starter without the add-on has no payslips');
@@ -262,7 +280,7 @@ test('plan changes: more applies now (Growth + Payslips), less at cycle end, bel
   assert.equal((await call('/api/rcpa', { token: t })).body.code, 'ADDON_REQUIRED');
 
   await platform.query("UPDATE subscriptions SET seats = 30 WHERE org_id = ?", [s.org_id]);
-  for (let i = 0; i < 7; i++) await call('/api/users', { token: t, json: { username: `rep${i}`, password: 'rep-password-123', fullName: `Rep ${i}`, role: 'L1' } });
+  for (let i = 0; i < 7; i++) await call('/api/users', { token: t, json: { username: `rep${i}`, password: 'long-enough-pw-3', fullName: `Rep ${i}`, role: 'L1' } });
   await platform.query("UPDATE subscriptions SET seats = 6 WHERE org_id = ?", [s.org_id]);
   const few = await call('/api/billing/plan', { token: t, json: { tier: 'starter', users: 8 } });
   assert.equal(few.status, 400); assert.match(few.body.error, /9 active users/);
@@ -297,7 +315,7 @@ test('the trial includes every feature, and the add-ons are offered', async () =
 
 test('the user limit follows the plan seats', async () => {
   const t = await login(A);
-  const r = await call('/api/users', { token: t, json: { username: 'third', password: 'third-password-1', fullName: 'Third', role: 'L1' } });
+  const r = await call('/api/users', { token: t, json: { username: 'third', password: 'long-enough-pw-4', fullName: 'Third', role: 'L1' } });
   assert.equal(r.status, 402, 'the plan has 6 users');
   assert.match(r.body.error, /Add users to your plan/);
   assert.match(r.body.error, /admins included/, 'the admin takes a seat too');

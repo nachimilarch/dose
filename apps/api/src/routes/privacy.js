@@ -3,8 +3,10 @@ import { z } from 'zod';
 import { requireAuth, requireRole, requireWritableSubscription } from '../middleware/auth.js';
 import { bad, todayIST } from '../lib/access.js';
 import { OWN } from '../lib/purgeUser.js';
-import { NOTICES } from '../lib/legal.js';
+import { NOTICES, AI_DISCLOSURE } from '../lib/legal.js';
 import { audit } from '../lib/audit.js';
+import { unsealRow } from '../lib/sealed.js';
+import { notify } from '../notify/notify.js';
 import { RETENTION } from '../lib/retention.js';
 
 /**
@@ -88,7 +90,7 @@ async function employeeData(db, id) {
     if (seen.has(key)) continue;
     seen.add(key);
     const [rows] = await db.query('SELECT * FROM ?? WHERE ?? = ?', [table, column, id]);
-    if (rows.length) out.records[key] = rows;
+    if (rows.length) out.records[key] = rows.map((r) => unsealRow(table, r));
   }
   const [consents] = await db.query('SELECT purpose, version, action, ip, created_at FROM consents WHERE user_id = ? ORDER BY id', [id]);
   if (consents.length) out.records['consents.user_id'] = consents;
@@ -147,7 +149,7 @@ router.get('/privacy/doctors/:id/export', ...admin, async (req, res) => {
 // marketing-code records, but no longer say who the doctor was. Cannot be undone, so the caller must confirm.
 router.post('/privacy/doctors/:id/anonymise', ...adminWrite, async (req, res) => {
   const id = idParam(req.params.id);
-  const p = z.object({ confirm: z.literal(true, { errorMap: () => ({ message: 'Confirm that the details should be erased' }) }), requestId: z.number().int().positive().optional() }).safeParse(req.body);
+  const p = z.object({ confirm: z.literal(true, { error: 'Confirm that the details should be erased' }), requestId: z.number().int().positive().optional() }).safeParse(req.body);
   if (!p.success) return bad(res, p);
   const [[d]] = await req.db.query('SELECT id, anonymised_at FROM doctors WHERE id = ?', [id]);
   if (!d) return res.status(404).json({ error: 'Doctor not found' });
@@ -209,6 +211,35 @@ router.post('/privacy/requests', ...adminWrite, async (req, res) => {
   res.status(201).json({ id: r.insertId });
 });
 
+// Anyone signed in can ask for themselves: a copy, a correction, erasure, or to raise a grievance. It lands in the admin's register
+// with the same due date. Works on a lapsed plan too, because a person's rights do not depend on the company's subscription.
+router.get('/privacy/me/requests', async (req, res) => {
+  const [rows] = await req.db.query(
+    `SELECT id, kind, details, status, received_on, due_on, closed_at, outcome FROM privacy_requests
+      WHERE subject_kind = 'employee' AND subject_ref = ? ORDER BY id DESC LIMIT 100`, [String(req.user.id)]);
+  res.json(rows);
+});
+
+router.post('/privacy/me/requests', async (req, res) => {
+  if (req.impersonator) return res.status(403).json({ error: 'Only the person themselves can send this request, not support staff.' });
+  const p = z.object({
+    kind: z.enum(['access', 'correction', 'erasure', 'grievance', 'withdraw_consent', 'nomination', 'other']),
+    details: z.string().trim().min(5, 'Say in a few words what you need').max(4000),
+  }).safeParse(req.body);
+  if (!p.success) return bad(res, p);
+  const [[{ n }]] = await req.db.query("SELECT COUNT(*) AS n FROM privacy_requests WHERE created_by = ? AND subject_ref = ? AND status IN ('open','in_progress')", [req.user.id, String(req.user.id)]);
+  if (n >= 10) return res.status(429).json({ error: 'You already have 10 open requests. Please wait for an answer to those first.' });
+  const today = todayIST();
+  const [r] = await req.db.query(
+    `INSERT INTO privacy_requests (subject_kind, subject_ref, subject_name, kind, details, received_on, due_on, created_by)
+     VALUES ('employee',?,?,?,?,?, DATE_ADD(?, INTERVAL ? DAY), ?)`,
+    [String(req.user.id), req.user.full_name, p.data.kind, p.data.details, today, today, DEFAULT_DUE_DAYS, req.user.id]);
+  audit(req, 'privacy.request_logged', 'privacy_request', r.insertId, { kind: p.data.kind, subjectKind: 'employee', self: true });
+  const [admins] = await req.db.query("SELECT id FROM users WHERE role = 'admin' AND status = 'active'");
+  await notify(req.db, admins.map((a) => a.id), { kind: 'approval', title: 'New privacy request', body: `${req.user.full_name} sent a privacy request. Answer it within ${DEFAULT_DUE_DAYS} days.`, link: '/privacy-tools' });
+  res.status(201).json({ id: r.insertId, dueDays: DEFAULT_DUE_DAYS });
+});
+
 router.patch('/privacy/requests/:id', ...adminWrite, async (req, res) => {
   const id = idParam(req.params.id);
   const p = z.object({ status: z.enum(['open', 'in_progress', 'done', 'rejected']), outcome: z.string().trim().max(500).optional().nullable() }).safeParse(req.body);
@@ -220,6 +251,10 @@ router.patch('/privacy/requests/:id', ...adminWrite, async (req, res) => {
     [p.data.status, p.data.outcome ?? null, req.user.id, id]);
   if (!r.affectedRows) return res.status(404).json({ error: 'Request not found' });
   audit(req, 'privacy.request_updated', 'privacy_request', id, { status: p.data.status });
+  if (closed) {
+    const [[own]] = await req.db.query("SELECT created_by, subject_ref FROM privacy_requests WHERE id = ? AND subject_kind = 'employee'", [id]);
+    if (own?.created_by && own.subject_ref === String(own.created_by)) await notify(req.db, own.created_by, { kind: 'decision', title: 'Your privacy request was answered', body: String(p.data.outcome).slice(0, 200), link: '/account' });
+  }
   res.json({ ok: true });
 });
 
@@ -229,7 +264,7 @@ router.get('/privacy/retention', ...admin, async (req, res) => {
   const keys = Object.values(RETENTION).map((r) => r.key);
   const [rows] = await req.db.query('SELECT `key`, value FROM settings WHERE `key` IN (?)', [keys]);
   const set = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-  res.json(Object.fromEntries(Object.entries(RETENTION).map(([name, r]) => [name, { label: r.label, min: r.min, days: set[r.key] ? Number(set[r.key]) : null }])));
+  res.json(Object.fromEntries(Object.entries(RETENTION).map(([name, r]) => [name, { label: r.label, min: r.min, days: set[r.key] ? Number(set[r.key]) : null, suggested: r.suggested }])));
 });
 
 router.put('/privacy/retention', ...adminWrite, async (req, res) => {
@@ -246,15 +281,37 @@ router.put('/privacy/retention', ...adminWrite, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------------- AI assistant switch ----------------
+
+// Off until an admin of the company turns it on, because questions and team figures (names included) go to an AI provider abroad.
+router.get('/privacy/ai', ...admin, async (req, res) => {
+  const [[s]] = await req.db.query("SELECT value FROM settings WHERE `key` = 'ai_enabled'");
+  res.json({ enabled: s?.value === '1', disclosure: AI_DISCLOSURE });
+});
+router.put('/privacy/ai', ...adminWrite, async (req, res) => {
+  const p = z.object({ enabled: z.boolean(), disclosureVersion: z.string().max(30).optional() }).safeParse(req.body);
+  if (!p.success) return bad(res, p);
+  if (p.data.enabled) {
+    if (req.impersonator) return res.status(403).json({ error: 'Only the company\'s own admin can turn the AI assistant on, not support staff.' });
+    if (p.data.disclosureVersion !== AI_DISCLOSURE.version) return res.status(409).json({ error: 'Read what is sent to the AI provider first, then confirm.' });
+  }
+  await req.db.query("INSERT INTO settings (`key`, value) VALUES ('ai_enabled', ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [p.data.enabled ? '1' : '0']);
+  audit(req, 'privacy.ai_switch', 'settings', null, { enabled: p.data.enabled, disclosureVersion: p.data.enabled ? AI_DISCLOSURE.version : null });
+  res.json({ ok: true });
+});
+
 // ---------------- audit log ----------------
 
 router.get('/privacy/audit', ...admin, async (req, res) => {
   const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
   const before = idParam(req.query.before);
+  const where = [], args = [];
+  if (before) { where.push('a.id < ?'); args.push(before); }
+  if (req.query.show === 'signins') where.push("a.action LIKE 'auth.%'");
+  if (req.query.show === 'changes') where.push("a.action NOT LIKE 'auth.login%'");
   const [rows] = await req.db.query(
     `SELECT a.id, a.user_id, u.full_name AS user_name, a.action, a.entity, a.entity_id, a.meta, a.created_at
-       FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ${before ? 'WHERE a.id < ?' : ''} ORDER BY a.id DESC LIMIT ?`,
-    before ? [before, limit] : [limit]);
+       FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY a.id DESC LIMIT ?`, [...args, limit]);
   res.json(rows);
 });
 

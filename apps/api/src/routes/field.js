@@ -270,7 +270,7 @@ router.post('/visits', async (req, res) => {
   const [[plan]] = await req.db.query('SELECT id FROM call_plans WHERE user_id = ? AND doctor_id = ? AND plan_date = ?', [req.user.id, d.doctorId, date]);
 
   const conn = await req.db.getConnection();
-  let id;
+  let id, warnings = [];
   try {
     await conn.beginTransaction();
     const [r] = await conn.query(
@@ -283,7 +283,7 @@ router.post('/visits', async (req, res) => {
     if (productIds.length) await conn.query('INSERT INTO dcr_visit_products (visit_id, product_id, position) VALUES ?', [productIds.map((pid, i) => [id, pid, i])]);
     // Remember this doctor's products for the next call. An empty pick (nothing to detail) keeps the last one.
     if (pick.length) await rememberDetailPick(conn, d.doctorId, pick, req.user.id);
-    await giveItems(conn, req.user.id, id, d.items);
+    warnings = await giveItems(conn, req.user.id, id, d.items, { doctorId: d.doctorId, date });
     await conn.commit();
   } catch (e) {
     await conn.rollback();
@@ -293,7 +293,7 @@ router.post('/visits', async (req, res) => {
     }
     throw e;
   } finally { conn.release(); }
-  res.status(201).json({ id, distanceM, radiusM, planned: !!plan });
+  res.status(201).json({ id, distanceM, radiusM, planned: !!plan, ...(warnings.length && { warnings }) });
 });
 
 router.get('/visits', async (req, res) => {

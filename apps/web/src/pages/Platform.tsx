@@ -288,7 +288,7 @@ function SubscriptionEdit({ orgId, sub, onClose, onSaved }: { orgId: number; sub
   );
 }
 
-type TUser = { id: number; username: string; full_name: string; designation: string | null; role: 'admin' | 'L3' | 'L2' | 'L1'; email: string | null; phone: string | null; status: string; created_at: string };
+type TUser = { id: number; username: string; full_name: string; designation: string | null; role: 'admin' | 'L3' | 'L2' | 'L1'; email: string | null; phone: string | null; status: string; created_at: string; two_factor?: number | boolean };
 const ROLE: Record<string, string> = { admin: 'Admin', L3: 'L3 (senior manager)', L2: 'L2 (manager)', L1: 'L1 (field)' };
 
 function CompanyUsers({ orgId, active }: { orgId: number; active: boolean }) {
@@ -304,6 +304,10 @@ function CompanyUsers({ orgId, active }: { orgId: number; active: boolean }) {
     if (!confirm(`Reset the password for ${u.full_name} (${u.username})? They are signed out everywhere and you get a one-time password to give them.`)) return;
     try { const r = await papi<{ temporaryPassword: string }>(`/orgs/${orgId}/users/${u.id}/reset-password`, { method: 'POST', json: {} }); setTemp({ username: u.username, password: r.temporaryPassword }); }
     catch (e) { toast(errMsg(e), true); }
+  }
+  async function reset2fa(u: TUser) {
+    if (!confirm(`Remove two-step sign-in for ${u.full_name} (${u.username})? Only after you have checked by phone that it is really them. They are signed out everywhere.`)) return;
+    try { await papi(`/orgs/${orgId}/users/${u.id}/reset-2fa`, { method: 'POST', json: {} }); toast('Two-step sign-in removed'); load(); } catch (e) { toast(errMsg(e), true); }
   }
   async function enterAs(u: TUser) {
     try { const r = await papi<{ token: string }>(`/orgs/${orgId}/impersonate`, { method: 'POST', json: { userId: u.id } }); tokenStore.set(r.token); window.location.assign('/'); }
@@ -326,6 +330,7 @@ function CompanyUsers({ orgId, active }: { orgId: number; active: boolean }) {
             <td className="r" style={{ whiteSpace: 'nowrap' }}>
               <button className="btn quiet" onClick={() => setEdit(u)}>Edit</button>
               <button className="btn quiet" onClick={() => reset(u)}>Reset password</button>
+              {!!u.two_factor && <button className="btn quiet" onClick={() => reset2fa(u)}>Reset two-step</button>}
               {u.status === 'active' ? <button className="btn quiet" onClick={() => setStatus(u, 'inactive')}>Deactivate</button> : <button className="btn quiet" onClick={() => setStatus(u, 'active')}>Reactivate</button>}
               {active && u.status === 'active' && <button className="btn quiet" onClick={() => enterAs(u)}>Enter as</button>}
             </td></tr>))}</tbody></table></div>}

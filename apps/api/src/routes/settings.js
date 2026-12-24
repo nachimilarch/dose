@@ -22,11 +22,13 @@ const settingsSchema = z
     email: z.string().trim().email().max(190).or(z.literal('')),
     website: textField(190),
     gst_number: textField(20),
+    dl_number: textField(100), // drug licence number(s), printed on invoices
+    sample_limit_mode: z.enum(['off', 'warn', 'block']), // UCPMP yearly sample limit per doctor (lib/ucpmp.js)
     bank_details: textField(300),
     invoice_terms: textField(500),
     professional_tax: z.string().trim().regex(/^\d{1,6}(\.\d{1,2})?$/, 'Enter an amount like 200').or(z.literal('')),
     leave_entitlement: z.string().trim().regex(/^\d{1,3}$/, 'Whole days, e.g. 18').or(z.literal('')),
-    invoice_prefix: z.string().trim().max(8).regex(/^[A-Za-z0-9/-]*$/, 'Letters, digits, / and - only'),
+    invoice_prefix: z.string().trim().max(4, 'Invoice prefix: 4 characters at most, because GST allows 16 for the whole invoice number').regex(/^[A-Za-z0-9/-]*$/, 'Letters, digits, / and - only'),
     tour_deadline_day: z.string().trim().regex(/^\d{1,2}$/, 'A day of the month, 1 to 28, or 0 for none').refine((v) => Number(v) <= 28, 'Choose a day from 1 to 28, or 0 for none'),
     geofence_radius_m: z.string().trim().regex(/^\d{2,4}$/, 'Metres, e.g. 100').refine((v) => Number(v) >= 25 && Number(v) <= 1000, 'Choose between 25 and 1000 metres'),
   })
@@ -51,14 +53,17 @@ settings.use(requireAuth);
 
 settings.get('/settings', async (req, res) => {
   const [rows] = await req.db.query('SELECT `key`, value FROM settings');
-  const out = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-  out.logo_url = out.logo_path ? `/api/public/logo/${req.org.slug}` : null;
-  delete out.logo_path;
+  // Only what this page edits: rules with their own screens (retention, assistant, two-step sign-in) stay out.
+  const out = Object.fromEntries(rows.filter((r) => r.key in settingsSchema.shape).map((r) => [r.key, r.value]));
+  out.logo_url = rows.some((r) => r.key === 'logo_path' && r.value) ? `/api/public/logo/${req.org.slug}` : null;
   res.json(out);
 });
 
 settings.put('/settings', requireRole('admin'), async (req, res) => {
-  const body = settingsSchema.safeParse(req.body);
+  // The page sends every field back. Unchanged ones are left alone, so an older value that today's rules refuse (a long invoice prefix) does not block the rest.
+  const [rows] = await req.db.query('SELECT `key`, value FROM settings');
+  const now = new Map(rows.map((r) => [r.key, r.value]));
+  const body = settingsSchema.safeParse(Object.fromEntries(Object.entries(req.body ?? {}).filter(([k, v]) => !now.has(k) || now.get(k) !== v)));
   if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
   for (const [k, v] of Object.entries(body.data)) {
     await req.db.query('INSERT INTO settings (`key`, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)', [k, v]);

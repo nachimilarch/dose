@@ -15,7 +15,7 @@ type Kit = {
   canReport: boolean; radiusM: number; products: Product[];
   detailPick?: number[]; // products ticked on the last reported call to this doctor (empty on a first call)
   reportedToday: { visitId: number; time: string } | null;
-  items?: { id: number; kind: string; name: string; stock: number }[];
+  items?: { id: number; kind: string; name: string; stock: number; givenThisYear?: number; yearlyLimit?: number }[];
 };
 export type Fix = { lat: number; lng: number; accuracy: number };
 type Step = 'doctor' | 'pin' | 'detail' | 'check' | 'done';
@@ -350,7 +350,8 @@ function CheckStep({ kit, productIds, pickIds, onBackToDetail, onReset, onReport
       visitDate: istDate(when), visitTime: istTime(when).slice(0, 8),
       items: Object.entries(give).filter(([, q]) => q > 0).map(([itemId, qty]) => ({ itemId: Number(itemId), qty })) };
     try {
-      const r = await api<{ distanceM: number }>('/visits', { json, timeoutMs: 15000 });
+      const r = await api<{ distanceM: number; warnings?: string[] }>('/visits', { json, timeoutMs: 15000 });
+      r.warnings?.forEach((w) => toast(w, true));
       onReported({ distanceM: r.distanceM, time: when.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) });
     } catch (e) {
       if (isOfflineError(e) && me) {
@@ -358,7 +359,7 @@ function CheckStep({ kit, productIds, pickIds, onBackToDetail, onReset, onReport
         enqueue(me.user.id, { id: json.clientRef, path: '/visits', json, label: `Call report: ${d.name}`, doctorId: d.id });
         onReported({ distanceM: dist ?? 0, time: when.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }), queued: true });
       }
-      else if (e instanceof ApiError && (e.code === 'OUT_OF_RANGE' || e.code === 'INSUFFICIENT_STOCK')) setServerMsg(e.message);
+      else if (e instanceof ApiError && (e.code === 'OUT_OF_RANGE' || e.code === 'INSUFFICIENT_STOCK' || e.code === 'SAMPLE_LIMIT')) setServerMsg(e.message);
       else if (e instanceof ApiError && e.code === 'ALREADY_REPORTED') onReported({ distanceM: dist ?? 0, time: '' });
       else if (e instanceof ApiError && e.code === 'LOCATION_NOT_SET') onReset();
       else toast(errMsg(e), true);
@@ -396,7 +397,7 @@ function CheckStep({ kit, productIds, pickIds, onBackToDetail, onReset, onReport
               <legend>Given in this call</legend>
               {kit.items.map((it) => (
                 <label key={it.id} className="give-row">
-                  <span>{it.name} <small className="muted">({it.kind}, {it.stock} in hand)</small></span>
+                  <span>{it.name} <small className="muted">({it.kind}, {it.stock} in hand{it.yearlyLimit ? `; ${it.givenThisYear ?? 0} of ${it.yearlyLimit} given this year` : ''})</small>{it.yearlyLimit && (it.givenThisYear ?? 0) + (give[it.id] ?? 0) > it.yearlyLimit ? <small className="error-text"> Over the yearly limit</small> : null}</span>
                   <input className="input" type="number" min={0} max={it.stock} inputMode="numeric" value={give[it.id] ?? ''} placeholder="0" aria-label={`Quantity of ${it.name}`}
                     onChange={(e) => setGive((g) => ({ ...g, [it.id]: Math.max(0, Math.min(it.stock, Math.floor(Number(e.target.value) || 0))) }))} />
                 </label>

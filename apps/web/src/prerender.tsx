@@ -1,6 +1,6 @@
 /* Build-time only (vite build --ssr): renders the public pages to HTML for crawlers. See scripts/prerender.mjs. */
 import { renderToString } from 'react-dom/server';
-import { StaticRouter } from 'react-router-dom/server';
+import { StaticRouter } from 'react-router-dom';
 import { Route, Routes } from 'react-router-dom';
 import { Landing } from './pages/Landing';
 import { Legal } from './pages/Legal';

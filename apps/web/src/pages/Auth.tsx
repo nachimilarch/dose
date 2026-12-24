@@ -44,6 +44,8 @@ export function Login() {
   const [company, setCompany] = useState(() => { try { return localStorage.getItem('cipher.company') || ''; } catch { return ''; } });
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [askCode, setAskCode] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const { brand, found } = useCompanyBrand(company);
@@ -52,7 +54,8 @@ export function Login() {
     e.preventDefault();
     setBusy(true); setError('');
     try {
-      const r = await api<{ token: string }>('/auth/login', { json: { company, username, password } });
+      const r = await api<{ token?: string; totpRequired?: boolean }>('/auth/login', { json: { company, username, password, ...(askCode ? { code: code.trim() } : {}) } });
+      if (!r.token) { setAskCode(true); return; }
       try { localStorage.setItem('cipher.company', company.trim().toLowerCase()); } catch { /* ignore */ }
       await signIn(r.token);
       nav('/');
@@ -64,15 +67,22 @@ export function Login() {
       <Stage brand={brand} />
       <div className="auth-form">
         <form onSubmit={submit}>
-          <h2>Sign in</h2>
-          <p className="muted sub">Use your company code, then your own username.</p>
+          <h2>{askCode ? 'Enter your code' : 'Sign in'}</h2>
+          <p className="muted sub">{askCode ? 'Open your authenticator app and type the code it shows for DOSE.' : 'Use your company code, then your own username.'}</p>
+          {askCode ? (
+            <Field label="Code" hint="Lost your phone? Type one of your recovery codes, or ask another admin to reset two-step sign-in.">
+              <input className="input num" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" autoCapitalize="none" maxLength={20} autoFocus required />
+            </Field>
+          ) : <>
           <Field label="Company code" hint={found === false ? 'No company with this code. Check the spelling.' : undefined}>
             <input className="input" value={company} onChange={(e) => setCompany(e.target.value)} autoCapitalize="none" autoComplete="organization" required />
           </Field>
           <Field label="Username"><input className="input" value={username} onChange={(e) => setUsername(e.target.value)} autoCapitalize="none" autoComplete="username" required /></Field>
           <Field label="Password"><input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required /></Field>
+          </>}
           {error && <p className="error-text" role="alert">{error}</p>}
           <button className="btn primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          {askCode && <p className="switch muted"><button type="button" className="linklike" onClick={() => { setAskCode(false); setCode(''); setPassword(''); setError(''); }}>Back</button></p>}
           <p className="switch muted"><Link to="/forgot">Forgot your password?</Link></p>
           <p className="switch muted">New company? <Link to="/signup">Create your workspace</Link></p>
         </form>

@@ -4,6 +4,7 @@ import cors from 'cors';
 import { config } from './config.js';
 import authRoutes from './routes/auth.js';
 import account from './routes/account.js';
+import twoFactor from './routes/twoFactor.js';
 import { settings, publicLogo } from './routes/settings.js';
 import products from './routes/products.js';
 import detailing from './routes/detailing.js';
@@ -41,6 +42,7 @@ import rateLimit from 'express-rate-limit';
 import appDownload from './routes/appDownload.js';
 import billing, { razorpayWebhook } from './routes/billing.js';
 import { serveWeb } from './web.js';
+import { databaseUp } from './ops/checks.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -93,10 +95,17 @@ export function createApp() {
     message: { error: 'Too many requests from your network. Please wait a few minutes and try again.' },
   }));
 
-  app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
+  // For the deploy script and an outside uptime monitor: says "down" when the database is, not only when the process is.
+  app.get('/api/health', async (req, res) => ((await databaseUp()) ? res.json({ status: 'ok' }) : res.status(503).json({ status: 'down', database: false })));
+  // How to report a security problem (RFC 9116).
+  app.get('/.well-known/security.txt', (req, res) => {
+    const base = config.APP_URL.replace(/\/$/, '');
+    res.type('text/plain').send(`Contact: mailto:${config.SECURITY_CONTACT}\nExpires: ${new Date(Date.now() + 180 * 86400_000).toISOString().slice(0, 10)}T00:00:00Z\nPreferred-Languages: en\nCanonical: ${base}/.well-known/security.txt\nPolicy: ${base}/privacy\n`);
+  });
   app.use('/api', appDownload); // public Android app download, before the routers that require sign-in
   app.use('/api', authRoutes);
   app.use('/api', account);
+  app.use('/api', twoFactor);
   // These two carry their own auth; routers mounted below apply company auth to every /api path, so they must come first.
   app.use('/api', platformRoutes);
   app.use('/api', exportRoutes);

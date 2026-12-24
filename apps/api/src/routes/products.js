@@ -9,7 +9,7 @@ router.use(requireAuth, requireWritableSubscription);
 const num = (max) =>
   z.preprocess(
     (v) => (v === '' || v == null ? null : Number(v)),
-    z.number({ invalid_type_error: 'must be a number' }).min(0, 'cannot be negative').max(max, 'is too large').nullable()
+    z.number({ error: 'must be a number' }).min(0, 'cannot be negative').max(max, 'is too large').nullable()
   );
 const productSchema = z.object({
   code: z.string().trim().min(1).max(40),

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requireAuth, requireRole, requireWritableSubscription, teamUserIds } from '../middleware/auth.js';
 import { platform } from '../db/platform.js';
 import { deleteTenantFile } from '../files/storage.js';
+import { passwordProblem } from '../lib/passwordPolicy.js';
 import { purgeUser, userHistory } from '../lib/purgeUser.js';
 
 const router = Router();
@@ -32,18 +33,20 @@ router.get('/users', requireRole('admin', 'L3', 'L2'), async (req, res) => {
   const ids = req.user.role === 'admin' ? null : [req.user.id, ...(await teamUserIds(req.db, req.user.id))];
   const [rows] = await req.db.query(
     `SELECT u.id, u.username, u.full_name, u.designation, u.role, u.email, u.phone, u.status,
-            GROUP_CONCAT(um.manager_id) AS manager_ids
+            (u.totp_enabled_at IS NOT NULL) AS two_factor, GROUP_CONCAT(um.manager_id) AS manager_ids
        FROM users u LEFT JOIN user_managers um ON um.user_id = u.id
       ${ids ? 'WHERE u.id IN (?)' : ''} GROUP BY u.id ORDER BY u.full_name`,
     ids ? [ids] : []
   );
-  res.json(rows.map((r) => ({ ...r, manager_ids: r.manager_ids ? r.manager_ids.split(',').map(Number) : [] })));
+  res.json(rows.map((r) => ({ ...r, two_factor: !!r.two_factor, manager_ids: r.manager_ids ? r.manager_ids.split(',').map(Number) : [] })));
 });
 
 router.post('/users', requireRole('admin'), async (req, res) => {
   const body = createSchema.safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: body.error.issues[0].message });
   const d = body.data;
+  const weak = passwordProblem(d.password, { username: d.username, company: req.org.slug });
+  if (weak) return res.status(400).json({ error: weak });
 
   // Seat limit comes from the company's subscription. Every active user takes a seat, admins included.
   const [[sub]] = await platform.query('SELECT seats FROM subscriptions WHERE org_id = ?', [req.org.id]);
@@ -96,6 +99,8 @@ router.put('/users/:id', requireRole('admin'), async (req, res) => {
     const [admins] = await conn.query("SELECT id FROM users WHERE role = 'admin' AND status = 'active' FOR UPDATE");
     const [[u]] = await conn.query('SELECT username, designation, role, email, phone FROM users WHERE id = ?', [id]);
     if (!u) refuse('User not found', 404);
+    const weak = d.password && passwordProblem(d.password, { username: u.username, company: req.org.slug });
+    if (weak) refuse(weak);
     if (d.role !== 'admin' && admins.some((a) => a.id === id) && admins.length === 1) refuse('A company needs at least one active admin');
 
     const keep = (next, current) => (next === undefined ? current : next || null);

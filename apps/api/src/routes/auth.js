@@ -12,6 +12,7 @@ import { config } from '../config.js';
 import { sendVerification } from './account.js';
 import { passwordProblem } from '../lib/passwordPolicy.js';
 import { LEGAL_VERSIONS } from '../lib/legal.js';
+import { spendCode } from '../auth/twoFactor.js';
 
 const router = Router();
 
@@ -63,6 +64,7 @@ const loginSchema = z.object({
   company: z.string().trim().toLowerCase().min(1),
   username: z.string().trim().toLowerCase().min(1),
   password: z.string().min(1).max(128),
+  code: z.string().trim().max(20).optional(), // authenticator or recovery code, asked for when two-step sign-in is on
 });
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
@@ -75,21 +77,40 @@ const accountLimiter = rateLimit({
   message: { error: 'Too many failed sign-in attempts for this account. Wait 15 minutes or reset your password.' },
 });
 
-router.post('/auth/login', limiter(30), accountLimiter, async (req, res) => {
+/** Sign-in log, kept in the company's audit log. Only for accounts that exist, so typing errors never store what was typed. */
+const logSignIn = (db, userId, action, req, meta = {}) =>
+  db.query('INSERT INTO audit_log (user_id, action, entity, entity_id, meta) VALUES (?,?,?,?,?)',
+    [userId, action, 'user', String(userId), JSON.stringify({ ip: req.ip, device: String(req.headers['user-agent'] || '').slice(0, 200), ...meta })])
+    .catch((e) => console.error('[audit]', e.message));
+
+router.post('/auth/login', limiter(60), accountLimiter, async (req, res) => {
   const body = loginSchema.safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'Company, username and password are required' });
-  const { company, username, password } = body.data;
+  const { company, username, password, code } = body.data;
 
   const [[org]] = await platform.query("SELECT id FROM organizations WHERE slug = ? AND status = 'active'", [company]);
   const tenant = org ? await getTenant(org.id) : null;
   let user = null;
   if (tenant) {
-    const [rows] = await tenant.db.query('SELECT id, username, full_name, role, status, password_hash FROM users WHERE username = ?', [username]);
+    const [rows] = await tenant.db.query('SELECT id, username, full_name, role, status, password_hash, totp_secret_enc, totp_enabled_at, totp_last_step, totp_recovery FROM users WHERE username = ?', [username]);
     user = rows[0] || null;
   }
   // Always run bcrypt so response time doesn't reveal whether the company/user exists.
   const ok = await bcrypt.compare(password, user?.password_hash || DUMMY_HASH);
-  if (!user || !ok || user.status !== 'active') return res.status(401).json({ error: 'Invalid company, username or password' });
+  if (!user || !ok || user.status !== 'active') {
+    if (user) logSignIn(tenant.db, user.id, 'auth.login_failed', req, { reason: ok ? 'account not active' : 'wrong password' });
+    return res.status(401).json({ error: 'Invalid company, username or password' });
+  }
+  let second = null;
+  if (user.totp_enabled_at) {
+    if (!code) return res.json({ totpRequired: true }); // password was right: the sign-in page now asks for the code
+    second = await spendCode(tenant.db, user, code);
+    if (!second) {
+      logSignIn(tenant.db, user.id, 'auth.login_failed', req, { reason: 'wrong code' });
+      return res.status(401).json({ error: 'That code is not right, or it was already used. Try the current one.' });
+    }
+  }
+  logSignIn(tenant.db, user.id, 'auth.login', req, second ? { secondStep: second } : {});
 
   res.json({
     token: signToken(user, org.id),
@@ -105,6 +126,7 @@ router.get('/auth/me', requireAuth, async (req, res) => {
     company: { id: req.org.id, slug: req.org.slug, name: req.org.name },
     email: d?.email ?? null,
     impersonating: req.impersonator ?? null,
+    twoFactor: req.twoFactor, // { enabled, mustSetUp }
     emailVerified: d?.email ? !!d.email_verified_at : null, // null = no email on file
     addons: await orgAddonCodes(req.org.id), // paid add-ons switched on: 'billing', 'payslips'
     setupPending: await orgInSetup(req.org.id), // true until the admin finishes setup and the free trial starts

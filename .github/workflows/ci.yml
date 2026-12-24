@@ -1,0 +1,39 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+  schedule: [{ cron: '30 3 * * 1' }] # Mondays: catches new advisories in packages that did not change
+permissions: { contents: read }
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults: { run: { working-directory: apps/api } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/api/package-lock.json }
+      # On the host network, so the per-company database users (allowed only from 127.0.0.1) can connect as they do on the server.
+      - name: Start MariaDB
+        run: |
+          sudo systemctl stop mysql 2>/dev/null || true
+          docker run -d --name db --network host -e MARIADB_ROOT_PASSWORD=ci-only mariadb:10.11 --skip-name-resolve
+          for i in $(seq 60); do docker exec db mariadb -h127.0.0.1 -uroot -pci-only -e 'SELECT 1' >/dev/null 2>&1 && break; sleep 1; done
+          docker exec db mariadb -h127.0.0.1 -uroot -pci-only -e "CREATE USER cipher_admin@'%' IDENTIFIED BY 'devpass'; GRANT ALL ON *.* TO cipher_admin@'%' WITH GRANT OPTION"
+      - run: npm ci
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults: { run: { working-directory: apps/web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/web/package-lock.json }
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:seo
+      - run: npm audit --audit-level=high

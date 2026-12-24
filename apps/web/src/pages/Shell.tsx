@@ -95,6 +95,11 @@ export function Shell() {
             {role === 'admin' ? <Link to="/billing">Renew in Billing</Link> : 'Ask your administrator to renew.'}
           </div>
         )}
+        {role === 'admin' && !me.impersonating && me.twoFactor && !me.twoFactor.enabled && loc.pathname !== '/account' && (
+          <div className="banner" role="status">
+            Your account can see everyone’s data. Protect it with two-step sign-in. <Link to="/account">Set it up</Link>
+          </div>
+        )}
         {me.emailVerified === false && (
           <div className="banner" role="status">
             Please verify your email address ({me.email}).{' '}

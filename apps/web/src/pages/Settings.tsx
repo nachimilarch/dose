@@ -5,7 +5,7 @@ import { applyBrand } from '../brand';
 import { useAuth } from '../auth';
 import { CompanyMark, Field, errMsg, useToast } from '../components/ui';
 
-type S = { company_name?: string; tagline?: string; primary_color?: string; accent_color?: string; address?: string; phone?: string; email?: string; website?: string; gst_number?: string; bank_details?: string; invoice_terms?: string; invoice_prefix?: string; professional_tax?: string; leave_entitlement?: string; geofence_radius_m?: string; tour_deadline_day?: string; logo_url?: string | null };
+type S = { company_name?: string; tagline?: string; primary_color?: string; accent_color?: string; address?: string; phone?: string; email?: string; website?: string; gst_number?: string; bank_details?: string; invoice_terms?: string; invoice_prefix?: string; dl_number?: string; sample_limit_mode?: string; professional_tax?: string; leave_entitlement?: string; geofence_radius_m?: string; tour_deadline_day?: string; logo_url?: string | null };
 
 export function Settings() {
   const { brand, refreshBrand } = useAuth();
@@ -59,6 +59,7 @@ export function Settings() {
             <Field label="Email"><input className="input" type="email" value={s.email ?? ''} onChange={set('email')} /></Field>
             <Field label="Website"><input className="input" value={s.website ?? ''} onChange={set('website')} maxLength={190} /></Field>
             <Field label="GST number"><input className="input" value={s.gst_number ?? ''} onChange={set('gst_number')} maxLength={20} /></Field>
+            <Field label="Drug licence number" hint="Printed on your invoices"><input className="input" value={s.dl_number ?? ''} onChange={set('dl_number')} maxLength={120} /></Field>
           </div>
         </section>
         <section className="panel pad">
@@ -70,12 +71,15 @@ export function Settings() {
             <Field label="Tour plan deadline (day of the month before)" hint="Next month's tour plan should be submitted by this day. Later ones are marked late. 0 means no deadline.">
               <input className="input" inputMode="numeric" value={s.tour_deadline_day ?? '0'} onChange={set('tour_deadline_day')} />
             </Field>
+            <Field label="Sample limit per doctor" hint="UCPMP 2024 allows 12 packs of a drug per doctor each April to March.">
+              <select className="input" value={s.sample_limit_mode ?? 'warn'} onChange={set('sample_limit_mode')}><option value="warn">Warn the rep when it goes over</option><option value="block">Do not allow more than 12</option><option value="off">Do not check</option></select>
+            </Field>
           </div>
         </section>
         <section className="panel pad">
           <h2 style={{ marginBottom: 14 }}>Invoices &amp; payroll</h2>
           <div className="row">
-            <Field label="Invoice prefix" hint="Numbers look like PREFIX2026-27/1. Letters, digits, / and - only."><input className="input" value={s.invoice_prefix ?? ''} onChange={set('invoice_prefix')} maxLength={8} /></Field>
+            <Field label="Invoice prefix" hint="Numbers look like PREFIX2026-27/1. Up to 4 letters, digits, / or -, because GST allows 16 characters in the whole number."><input className="input" value={s.invoice_prefix ?? ''} onChange={set('invoice_prefix')} maxLength={4} /></Field>
             <Field label="Professional tax (₹ per month)" hint="Deducted on every payslip. Leave empty for none."><input className="input" inputMode="decimal" value={s.professional_tax ?? ''} onChange={set('professional_tax')} /></Field>
             <Field label="Leave days per year" hint="Used for the leave balance. Default 18."><input className="input" inputMode="numeric" value={s.leave_entitlement ?? ''} onChange={set('leave_entitlement')} /></Field>
           </div>

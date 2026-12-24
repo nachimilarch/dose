@@ -27,7 +27,7 @@ export const TIERS = {
     code: 'enterprise', name: 'Enterprise', minUsers: 50, maxUsers: null, includes: ['insights', 'billing', 'payslips'], selfServe: false, cycles: ['annual'], annualDiscount: false, // annual contract at the list price
     userPaise: () => config.PRICE_ENTERPRISE_PAISE,
     features: ['Everything in Growth', 'Billing included (GST invoices, stock, collections)', 'Payslips included', 'Priority support', 'Annual contract'],
-    planned: ['Two-factor sign-in for admins'],
+    planned: [],
   },
 };
 export const TIER_CODES = Object.keys(TIERS);

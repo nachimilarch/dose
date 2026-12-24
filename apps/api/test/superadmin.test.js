@@ -131,6 +131,19 @@ test('superadmin edits, deactivates and resets a user inside a company, and it i
   assert.ok(rows.some((x) => x.action === 'support.password_reset'));
 });
 
+test('an operator can remove a lost second step, and only when there is one', async () => {
+  const tdb = (await getTenant(orgA)).db;
+  const [[u]] = await tdb.query("SELECT id, username FROM users WHERE role = 'admin' AND status = 'active' LIMIT 1");
+  const reset = () => call(`/api/platform/orgs/${orgA}/users/${u.id}/reset-2fa`, { token: op, method: 'POST' });
+  assert.equal((await reset()).status, 409);
+  await tdb.query("UPDATE users SET totp_secret_enc = 'x', totp_enabled_at = NOW(), totp_recovery = '[]' WHERE id = ?", [u.id]);
+  assert.equal((await reset()).status, 200);
+  const [[after]] = await tdb.query('SELECT totp_secret_enc, totp_enabled_at FROM users WHERE id = ?', [u.id]);
+  assert.deepEqual([after.totp_secret_enc, after.totp_enabled_at], [null, null]);
+  const log = (await call(`/api/platform/audit?q=${u.username}`, { token: op })).body;
+  assert.ok(log.some((l) => l.action === 'user.2fa_reset'));
+});
+
 test('subscription and user limit can be set by hand, and are audited', async () => {
   const r = await call(`/api/platform/orgs/${orgB}/subscription`, { token: op, method: 'PUT', json: { status: 'active', seats: 25, currentPeriodEnd: '2030-01-31' } });
   assert.equal(r.status, 200);

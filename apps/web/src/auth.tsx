@@ -3,7 +3,7 @@ import { api, tokenStore, setUnauthorizedHandler } from './api';
 import { applyBrand, DEFAULT_BRAND, type Brand } from './brand';
 import { clearSlideCache } from './offline';
 
-export type Me = { user: { id: number; username: string; full_name: string; role: 'admin' | 'L3' | 'L2' | 'L1' }; company: { id: number; slug: string; name: string }; email: string | null; emailVerified: boolean | null; impersonating?: string | null; addons: Addon[]; setupPending?: boolean };
+export type Me = { user: { id: number; username: string; full_name: string; role: 'admin' | 'L3' | 'L2' | 'L1' }; company: { id: number; slug: string; name: string }; email: string | null; emailVerified: boolean | null; impersonating?: string | null; addons: Addon[]; setupPending?: boolean; twoFactor?: { enabled: boolean; mustSetUp: boolean } };
 export type Addon = 'billing' | 'payslips' | 'insights';
 
 type Ctx = {

@@ -2,13 +2,14 @@ import { platform } from '../db/platform.js';
 import { getTenant } from '../db/tenants.js';
 
 // Retention a company admin can set (Privacy settings). Unset = keep everything, which is how DOSE behaved before.
+// New companies start with the suggested GPS and notification periods; companies that already exist are never changed for them.
 // Business records with legal retention periods (invoices, payslips, call reports, stock) are deliberately not here.
 export const RETENTION = {
-  location_pings: { key: 'retention_location_days', min: 30, label: 'GPS route points',
+  location_pings: { key: 'retention_location_days', min: 30, suggested: 365, label: 'GPS route points',
     sql: 'DELETE FROM location_pings WHERE recorded_at < DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT 50000' },
-  notifications: { key: 'retention_notifications_days', min: 30, label: 'Read notifications',
+  notifications: { key: 'retention_notifications_days', min: 30, suggested: 180, label: 'Read notifications',
     sql: 'DELETE FROM notifications WHERE read_at IS NOT NULL AND created_at < DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT 50000' },
-  audit_log: { key: 'retention_audit_days', min: 365, label: 'Company audit log',
+  audit_log: { key: 'retention_audit_days', min: 365, suggested: 1095, label: 'Company audit log', // at least a year of logs, as the DPDP Rules ask
     sql: 'DELETE FROM audit_log WHERE created_at < DATE_SUB(NOW(), INTERVAL ? DAY) LIMIT 50000' },
 };
 

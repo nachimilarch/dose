@@ -13,7 +13,7 @@ Status as of every original module being built on the web (v0.7). Mobile is next
 | 2 Signup and onboarding | Self-serve signup, email verification, provisioning, setup wizard | **Done** (signup, link-based email verification, automatic provisioning, "set up your company" checklist). Not done: phone/OTP verification, a guided prompt for GST/address/bank details (they are in Company settings). |
 | 3 Plans and payments | Razorpay Subscriptions, webhooks, GST invoices, seats, grace + read-only | **Built, tested against a fake Razorpay only.** Not done: trial-ending reminder emails, tiers (one plan), tested with real keys. |
 | 4 Customer data upload | Templates + CSV/XLSX for users, doctors, chemists, products, targets, dues/stock; preview, fix, commit | **Done** for users, doctors, chemists, products, targets (preview, row errors, one-transaction commit, history). Not done: customers and opening stock, background job queue (imports run in the request, capped at a few thousand rows; users capped at 100). |
-| 5 Hardening | Rate limits, helmet, CORS, audit log, password reset, 2FA, export + deletion, monitoring, backups | **Mostly done:** rate limits, helmet, strict CORS, password reset and change (signs out other devices), operator audit log, per-company encrypted backups + restore, company data export. Not done: admin 2FA, a company-side audit log of admin actions, self-serve account deletion (operator can close a company), error/uptime monitoring, off-site backup copies (S3). |
+| 5 Hardening | Rate limits, helmet, CORS, audit log, password reset, 2FA, export + deletion, monitoring, backups | **Mostly done:** rate limits, helmet, strict CORS, password reset and change (signs out other devices), operator audit log, per-company encrypted backups + restore, company data export. Two-step sign-in, a company-side audit log, backup copies in S3 and health alerts are built (set-up: `docs/OPERATIONS.md`). Not done: self-serve account deletion (operator can close a company). |
 | 6 Mobile + rollout | One app, company chosen at login, dynamic branding, offline | **Not started** (deliberately: web first). Milarch cut-over also not done. |
 | 7 Platform admin | Companies, plan, suspend, impersonate with audit, support | **Done (basic):** company list and health, plan/trial, suspend/reactivate, close, back up/restore/download, enter as admin with a visible banner, activity log. Not done: usage metering, support ticket tooling, marketing site, referral offer, public docs. |
 
@@ -48,7 +48,7 @@ Not yet exercised: real Razorpay, MySQL 8, real Expo/WhatsApp/Anthropic calls, r
 ## What is left, in the order I would do it
 1. **Mobile app (Expo)** with company-at-login, branding, offline visit queue, GPS and push registration. This is where reps actually work.
 2. **Real Razorpay test run** (plan, keys, webhook), then trial-ending emails.
-3. **Production readiness:** S3 for files and backups, scheduled backups and reminders on the server (cron lines are in the README), monitoring, admin 2FA, company-side audit log.
+3. **Production readiness:** S3 for uploads; set up the off-site backups, alerts and outside monitor in `docs/OPERATIONS.md`.
 4. **Gaps listed above:** import for customers/opening stock/salaries, PF/ESI/TDS, WhatsApp wiring, server-side PDF, map tiles.
 5. **Milarch migration** into the new system, then retire the old stack.
 
