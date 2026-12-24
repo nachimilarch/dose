@@ -1,7 +1,7 @@
 import { platform } from '../db/platform.js';
 import { config } from '../config.js';
 import { clearSubscriptionCache } from '../middleware/auth.js';
-import { nextInvoiceNumber } from './invoices.js';
+import { nextInvoiceNumber, nextCreditNoteNumber } from './invoices.js';
 import { splitGst, describePlan, parseAddons } from './pricing.js';
 import { applyPendingIfDue } from './subscription.js';
 
@@ -56,8 +56,41 @@ async function recordPayment(orgId, sub, pay) {
   }
 }
 
+async function recordRefund(refund) {
+  if (!refund?.id || !refund.payment_id || !(refund.amount > 0)) return 'ignored (no refund)';
+  const conn = await platform.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[pay]] = await conn.query('SELECT * FROM payments WHERE razorpay_payment_id = ? FOR UPDATE', [refund.payment_id]);
+    if (!pay) { await conn.rollback(); return 'ignored (unknown payment)'; }
+    const [[dup]] = await conn.query('SELECT id FROM credit_notes WHERE razorpay_refund_id = ?', [refund.id]);
+    if (!dup) {
+      const at = fromUnix(refund.created_at) || new Date();
+      const [[sofar]] = await conn.query('SELECT COALESCE(SUM(amount_paise),0) AS amount, COALESCE(SUM(base_paise),0) AS base FROM credit_notes WHERE payment_id = ?', [pay.id]);
+      // The refund that completes the amount takes the exact remainder, so the notes always add up to the invoice.
+      const last = Number(sofar.amount) + refund.amount >= pay.amount_paise;
+      const amount = Math.min(refund.amount, pay.amount_paise - Number(sofar.amount));
+      if (amount > 0) {
+        const base = last ? pay.base_paise - Number(sofar.base) : Math.round(amount / (1 + Number(pay.gst_percent) / 100));
+        await conn.query(
+          'INSERT INTO credit_notes (org_id, payment_id, razorpay_refund_id, note_number, amount_paise, base_paise, gst_paise, gst_percent, refunded_at) VALUES (?,?,?,?,?,?,?,?,?)',
+          [pay.org_id, pay.id, refund.id, await nextCreditNoteNumber(conn, at), amount, base, amount - base, pay.gst_percent, at]);
+      }
+    }
+    await conn.commit();
+    return 'refund.processed';
+  } catch (e) {
+    await conn.rollback();
+    throw e;
+  } finally {
+    conn.release();
+  }
+}
+
 /** Applies one verified Razorpay event. Returns a short label for logs/tests. */
 export async function handleRazorpayEvent(evt) {
+  // A refund of one of our invoices gets a GST credit note. Refunds of anything else on the same Razorpay account are not ours.
+  if (evt.event === 'refund.processed') return recordRefund(evt.payload?.refund?.entity);
   const sub = evt.payload?.subscription?.entity;
   if (!sub) return 'ignored (no subscription)';
   const orgId = await findSubscription(sub);

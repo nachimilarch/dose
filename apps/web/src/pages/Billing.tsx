@@ -16,6 +16,7 @@ type Billing = {
   pendingChange: { tier: TierCode; users: number; addons: AddonCode[]; amountPaise: number } | null;
   status: 'setup' | 'trialing' | 'active' | 'past_due' | 'canceled' | 'expired'; subscribed: boolean; seats: number; activeUsers: number; activeAdmins: number;
   trialEndsAt: number | null; currentPeriodEnd: number | null; graceEndsAt: number | null; cancelAtPeriodEnd: boolean;
+  creditNotes?: { id: number; number: string; amountPaise: number; refundedAt: number }[];
   payments: { id: number; invoiceNumber: string; amountPaise: number; description: string | null; paidAt: number; periodStart: number | null; periodEnd: number | null }[];
 };
 
@@ -108,11 +109,11 @@ export function BillingPage() {
     run(async () => { const r = await api<{ message: string }>('/billing/cancel', { json: {} }); toast(r.message); await load(); });
   };
 
-  async function openInvoice(id: number) {
+  async function openDoc(path: string) {
     const w = window.open('', '_blank');
     try {
-      const res = await fetch(`/api/billing/payments/${id}/invoice`, { headers: { Authorization: `Bearer ${tokenStore.get()}` } });
-      if (!res.ok) throw new Error('Could not open the invoice');
+      const res = await fetch(`/api/billing/${path}`, { headers: { Authorization: `Bearer ${tokenStore.get()}` } });
+      if (!res.ok) throw new Error('Could not open the document');
       const url = URL.createObjectURL(new Blob([await res.text()], { type: 'text/html' }));
       if (w) w.location.href = url;
     } catch (e) { w?.close(); toast(errMsg(e), true); }
@@ -198,9 +199,14 @@ export function BillingPage() {
             <thead><tr><th>Invoice</th><th>Date</th><th>Period</th><th>Plan</th><th className="r">Amount</th><th /></tr></thead>
             <tbody>{b.payments.map((p) => (
               <tr key={p.id}><td className="num">{p.invoiceNumber}</td><td>{date(p.paidAt)}</td><td>{date(p.periodStart)} to {date(p.periodEnd)}</td><td>{p.description ?? 'DOSE subscription'}</td><td className="r num">{inr(p.amountPaise)}</td>
-                <td className="r"><button className="btn quiet" onClick={() => openInvoice(p.id)}>View invoice</button></td></tr>))}</tbody>
+                <td className="r"><button className="btn quiet" onClick={() => openDoc(`payments/${p.id}/invoice`)}>View invoice</button></td></tr>))}</tbody>
           </table></div>
         )}
+        {!!b.creditNotes?.length && <>
+          <div className="pad" style={{ paddingBottom: 8 }}><h3>Refunds</h3></div>
+          <div className="table-wrap"><table className="grid"><thead><tr><th>Credit note</th><th>Date</th><th className="r">Amount</th><th /></tr></thead>
+            <tbody>{b.creditNotes.map((c) => <tr key={c.id}><td className="num">{c.number}</td><td>{date(c.refundedAt)}</td><td className="r num">{inr(c.amountPaise)}</td><td className="r"><button className="btn quiet" onClick={() => openDoc(`credit-notes/${c.id}`)}>View credit note</button></td></tr>)}</tbody></table></div>
+        </>}
       </section>
     </>
   );

@@ -39,6 +39,7 @@ import { Visits } from './pages/Visits';
 import { MyDay } from './pages/MyDay';
 import { VisitFlow } from './pages/VisitFlow';
 import { NeedsAddon } from './pages/AddonGate';
+import { TwoStepRequired } from './components/TwoStep';
 import { Attendance } from './pages/Attendance';
 import { Claims } from './pages/Claims';
 import { Targets } from './pages/Targets';
@@ -71,6 +72,7 @@ function Gate({ children }: { children: JSX.Element }) {
   // Signed-out visitors to the root see the marketing site (dose.milarch.in); everything else asks them to sign in.
   if (!me) return window.location.pathname === '/' ? <Landing /> : <Navigate to="/login" replace />;
   // A new company finishes setup before its free trial starts: the admin is guided through it, the team waits.
+  if (me.twoFactor?.mustSetUp) return <TwoStepRequired />;
   if (me.setupPending) return me.user.role === 'admin' ? children : <SetupPending />;
   return children;
 }

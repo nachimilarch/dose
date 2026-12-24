@@ -7,7 +7,7 @@ import { razorpay, RazorpayError, verifyCheckoutSignature, verifyWebhookSignatur
 import { billingEnabled, listTiers, listPaidAddons, TIERS, SELF_SERVE_TIERS, PAID_ADDONS, minUsersFor, addonPrices, userPeriodChargePaise, describePlan, razorpayPlanFor, parseAddons } from '../billing/pricing.js';
 import { applyPlan, readPending } from '../billing/subscription.js';
 import { handleRazorpayEvent } from '../billing/webhook.js';
-import { renderInvoiceHtml } from '../billing/invoices.js';
+import { renderInvoiceHtml, renderCreditNoteHtml } from '../billing/invoices.js';
 
 const router = Router();
 // Billing screens must keep working when a plan has lapsed, so this router does NOT use the read-only guard.
@@ -54,6 +54,7 @@ router.get('/billing', ...admin, async (req, res) => {
        FROM payments WHERE org_id = ? ORDER BY paid_at DESC, id DESC LIMIT 24`,
     [req.org.id]
   );
+  const [creditNotes] = await platform.query('SELECT id, note_number, amount_paise, UNIX_TIMESTAMP(refunded_at) * 1000 AS at_ms FROM credit_notes WHERE org_id = ? ORDER BY id DESC LIMIT 24', [req.org.id]);
   const users = await activeUsers(req.db);
   const admins = await activeAdmins(req.db);
   const pending = readPending(s);
@@ -80,6 +81,7 @@ router.get('/billing', ...admin, async (req, res) => {
     currentPeriodEnd: s.period_ms ? Number(s.period_ms) : null,
     graceEndsAt: s.grace_ms ? Number(s.grace_ms) : null,
     cancelAtPeriodEnd: Boolean(s.cancel_at_period_end),
+    creditNotes: creditNotes.map((n) => ({ id: n.id, number: n.note_number, amountPaise: n.amount_paise, refundedAt: Number(n.at_ms) })),
     payments: payments.map((p) => ({ id: p.id, invoiceNumber: p.invoice_number, amountPaise: p.amount_paise, description: p.description || null, paidAt: Number(p.paid_ms), periodStart: p.start_ms ? Number(p.start_ms) : null, periodEnd: p.end_ms ? Number(p.end_ms) : null })),
   });
 });
@@ -187,12 +189,23 @@ router.post('/billing/cancel', ...admin, async (req, res) => {
   res.json({ ok: true, message: atCycleEnd ? 'Your subscription will end at the close of the current billing period. Your data stays safe.' : 'Subscription cancelled before the first charge.' });
 });
 
+async function billTo(req) {
+  const [rows] = await req.db.query("SELECT `key`, value FROM settings WHERE `key` IN ('company_name','gst_number','address')");
+  const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
+  return { name: s.company_name || req.org.name, gst: s.gst_number, address: s.address };
+}
+
 router.get('/billing/payments/:id/invoice', ...admin, async (req, res) => {
   const [[p]] = await platform.query('SELECT * FROM payments WHERE id = ? AND org_id = ?', [req.params.id, req.org.id]);
   if (!p) return res.sendStatus(404);
-  const [rows] = await req.db.query("SELECT `key`, value FROM settings WHERE `key` IN ('company_name','gst_number','address')");
-  const s = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-  res.type('html').send(renderInvoiceHtml({ payment: p, org: req.org, billTo: { name: s.company_name || req.org.name, gst: s.gst_number, address: s.address } }));
+  res.type('html').send(renderInvoiceHtml({ payment: p, org: req.org, billTo: await billTo(req) }));
+});
+
+router.get('/billing/credit-notes/:id', ...admin, async (req, res) => {
+  const [[note]] = await platform.query('SELECT * FROM credit_notes WHERE id = ? AND org_id = ?', [req.params.id, req.org.id]);
+  if (!note) return res.sendStatus(404);
+  const [[payment]] = await platform.query('SELECT invoice_number, paid_at, description FROM payments WHERE id = ?', [note.payment_id]);
+  res.type('html').send(renderCreditNoteHtml({ note, payment, billTo: await billTo(req) }));
 });
 
 export default router;

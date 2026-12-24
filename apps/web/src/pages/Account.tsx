@@ -3,6 +3,8 @@ import { api, tokenStore } from '../api';
 import { useAuth } from '../auth';
 import { Field, errMsg, useToast } from '../components/ui';
 import { downloadWithAuth } from '../components/ImportDialog';
+import { TwoStepSection } from '../components/TwoStep';
+import { MyPrivacyRequests } from '../components/MyPrivacyRequests';
 
 const ROLE = { admin: 'Administrator', L3: 'Regional manager', L2: 'Area manager', L1: 'Field executive' } as const;
 
@@ -49,10 +51,12 @@ export function Account() {
           <button className="btn primary" disabled={busy}>Change password</button>
         </form>
       </section>
+      <TwoStepSection />
       <section className="panel pad">
         <h2>Your personal data</h2>
-        <p className="muted" style={{ margin: '6px 0 12px' }}>Download a copy of what DOSE holds about you: your profile, attendance, location records, call reports, claims and payslips. To correct or delete something, ask your administrator. <a href="/privacy" target="_blank" rel="noreferrer">Privacy Policy</a></p>
+        <p className="muted" style={{ margin: '6px 0 12px' }}>Download a copy of what DOSE holds about you: your profile, attendance, location records, call reports, claims and payslips. <a href="/privacy" target="_blank" rel="noreferrer">Privacy Policy</a></p>
         <button className="btn" onClick={() => downloadWithAuth('/privacy/me/export', `my-dose-data-${me.user.username}.json`).catch((e) => toast(errMsg(e), true))}>Download my data</button>
+        {!me.impersonating && <MyPrivacyRequests />}
       </section>
     </>
   );

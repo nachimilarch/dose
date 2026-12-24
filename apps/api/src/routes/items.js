@@ -4,6 +4,7 @@ import { requireAuth, requireRole, requireWritableSubscription } from '../middle
 import { todayIST, dateStr, bad, scope, inClause, range, managesUser, sendCsv } from '../lib/access.js';
 import { tx, BookError } from '../lib/books.js';
 import { notify } from '../notify/notify.js';
+import { checkSampleLimit, fyRange, DRUG_KEY, SAMPLE_PACKS_PER_YEAR, SAMPLE_SALES_PCT, REMINDER_MAX_VALUE } from '../lib/ucpmp.js';
 
 /**
  * Samples, gifts and literature: what exists, what each rep holds, requests for more (a manager approves),
@@ -27,40 +28,48 @@ export async function moveStock(conn, userId, itemId, delta, kind, { visitId = n
   await conn.query('INSERT INTO item_moves (user_id, item_id, qty, kind, visit_id, note, created_by) VALUES (?,?,?,?,?,?,?)', [userId, itemId, delta, kind, visitId, note, by ?? userId]);
 }
 
-/** Records what a rep handed over in a call and takes it out of their stock. `items` = [{itemId, qty}], already validated. */
-export async function giveItems(conn, userId, visitId, items) {
+/** Records what a rep handed over in a call and takes it out of their stock. `items` = [{itemId, qty}], already validated.
+ * Returns UCPMP warnings (see lib/ucpmp.js). */
+export async function giveItems(conn, userId, visitId, items, { doctorId, date }) {
   const merged = new Map();
   for (const i of items) merged.set(i.itemId, (merged.get(i.itemId) || 0) + i.qty);
   const ids = [...merged.keys()].sort((a, b) => a - b); // a fixed order, so two calls never wait on each other's locks
-  if (!ids.length) return;
+  if (!ids.length) return [];
   const [found] = await conn.query('SELECT id FROM items WHERE id IN (?) AND is_active = 1', [ids]);
   if (found.length !== ids.length) throw new BookError('Unknown or inactive item in the list of samples, gifts or literature');
+  const warnings = await checkSampleLimit(conn, doctorId, date, merged);
   for (const id of ids) {
     const qty = merged.get(id);
     await moveStock(conn, userId, id, -qty, 'visit', { visitId });
     await conn.query('INSERT INTO dcr_visit_items (visit_id, item_id, qty) VALUES (?,?,?)', [visitId, id, qty]);
   }
+  return warnings;
 }
 
 // ---- the catalogue ----
 router.get('/items', async (req, res) => {
   const all = req.user.role === 'admin' && req.query.all === '1';
   const [rows] = await req.db.query(
-    `SELECT i.id, i.kind, i.name, i.product_id, p.name AS product_name, i.is_active FROM items i LEFT JOIN products p ON p.id = i.product_id
+    `SELECT i.id, i.kind, i.name, i.product_id, p.name AS product_name, i.unit_value, i.is_active FROM items i LEFT JOIN products p ON p.id = i.product_id
       ${all ? '' : 'WHERE i.is_active = 1'} ORDER BY FIELD(i.kind, 'sample','gift','literature'), i.name`);
-  res.json(rows.map((r) => ({ ...r, is_active: !!r.is_active })));
+  res.json(rows.map((r) => ({ ...r, unit_value: r.unit_value == null ? null : Number(r.unit_value), is_active: !!r.is_active })));
 });
 
-const itemSchema = z.object({ kind: z.enum(KINDS), name: z.string().trim().min(2).max(150), productId: z.number().int().positive().nullable().optional() });
+// What one costs the company. Needed for the yearly UCPMP disclosure; a brand reminder may not be worth more than Rs 1,000.
+const unitValue = z.number().min(0).max(1_000_000).nullable().optional();
+const tooDear = (kind, value) => (kind === 'gift' && value > REMINDER_MAX_VALUE ? `UCPMP 2024 allows brand reminders worth up to Rs ${REMINDER_MAX_VALUE} each. This one is above that.` : null);
+const itemSchema = z.object({ unitValue, kind: z.enum(KINDS), name: z.string().trim().min(2).max(150), productId: z.number().int().positive().nullable().optional() });
 router.post('/items', requireRole('admin'), async (req, res) => {
   const p = itemSchema.safeParse(req.body);
   if (!p.success) return bad(res, p);
+  const dear = tooDear(p.data.kind, p.data.unitValue);
+  if (dear) return res.status(400).json({ error: dear });
   if (p.data.productId) {
     const [[pr]] = await req.db.query('SELECT id FROM products WHERE id = ?', [p.data.productId]);
     if (!pr) return res.status(404).json({ error: 'Product not found' });
   }
   try {
-    const [r] = await req.db.query('INSERT INTO items (kind, name, product_id) VALUES (?,?,?)', [p.data.kind, p.data.name, p.data.productId ?? null]);
+    const [r] = await req.db.query('INSERT INTO items (kind, name, product_id, unit_value) VALUES (?,?,?,?)', [p.data.kind, p.data.name, p.data.productId ?? null, p.data.unitValue ?? null]);
     res.status(201).json({ id: r.insertId });
   } catch (e) {
     if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: `There is already a ${p.data.kind} called "${p.data.name}"` });
@@ -68,8 +77,14 @@ router.post('/items', requireRole('admin'), async (req, res) => {
   }
 });
 router.patch('/items/:id', requireRole('admin'), async (req, res) => {
-  const p = z.object({ name: z.string().trim().min(2).max(150).optional(), isActive: z.boolean().optional() }).safeParse(req.body);
+  const p = z.object({ name: z.string().trim().min(2).max(150).optional(), isActive: z.boolean().optional(), unitValue }).safeParse(req.body);
   if (!p.success) return bad(res, p);
+  if (p.data.unitValue !== undefined) {
+    const [[it]] = await req.db.query('SELECT kind FROM items WHERE id = ?', [Number(req.params.id)]);
+    const dear = tooDear(it?.kind, p.data.unitValue);
+    if (dear) return res.status(400).json({ error: dear });
+    await req.db.query('UPDATE items SET unit_value = ? WHERE id = ?', [p.data.unitValue, Number(req.params.id)]);
+  }
   const [r] = await req.db.query('UPDATE items SET name = COALESCE(?, name), is_active = COALESCE(?, is_active) WHERE id = ?', [p.data.name ?? null, p.data.isActive == null ? null : +p.data.isActive, Number(req.params.id)]);
   if (!r.affectedRows) return res.status(404).json({ error: 'Item not found' });
   res.json({ ok: true });
@@ -178,6 +193,30 @@ router.get('/items/report', requireRole('admin', 'L3', 'L2'), async (req, res) =
       WHERE 1=1 ${u.sql} ${r.sql} GROUP BY v.user_id, v.doctor_id, x.item_id ORDER BY us.full_name, d.name, i.name`, [...u.args, ...r.args]);
   if (req.query.format === 'csv') return sendCsv(res, 'items-given.csv', [{ key: 'user_name', label: 'Rep' }, { key: 'doctor_name', label: 'Doctor' }, { key: 'category', label: 'Class' }, { key: 'kind', label: 'Type' }, { key: 'item_name', label: 'Item' }, { key: 'qty', label: 'Quantity' }, { key: 'calls', label: 'Calls' }], rows);
   res.json(rows.map((x) => ({ ...x, qty: Number(x.qty) })));
+});
+
+/** The year's samples and brand reminders per doctor, for the UCPMP 2024 self-declaration: packs, value, who is over 12 packs of a drug, and the 2% cap. */
+router.get('/items/ucpmp', requireRole('admin'), async (req, res) => {
+  const y = fyRange(/^20\d\d$/.test(req.query.year || '') ? Number(req.query.year) : todayIST());
+  const from = "FROM dcr_visit_items x JOIN dcr_visits v ON v.id = x.visit_id JOIN items i ON i.id = x.item_id LEFT JOIN products p ON p.id = i.product_id JOIN doctors d ON d.id = v.doctor_id JOIN users us ON us.id = v.user_id WHERE i.kind IN ('sample','gift') AND v.visit_date BETWEEN ? AND ?";
+  if (req.query.format === 'csv' && req.query.detail === '1') { // one line per handover: product, doctor, quantity and date, the record clause 5.1 asks for
+    const [rows] = await req.db.query(`SELECT DATE_FORMAT(v.visit_date, '%Y-%m-%d') AS date, d.name AS doctor, d.speciality, i.kind, COALESCE(p.name, '') AS product, i.name AS item, x.qty, i.unit_value, x.qty * i.unit_value AS value, us.full_name AS given_by ${from} ORDER BY v.visit_date, v.id`, [y.from, y.to]);
+    return sendCsv(res, `ucpmp-${y.label}-handovers.csv`, [['date', 'Date'], ['doctor', 'Doctor'], ['speciality', 'Speciality'], ['kind', 'Type'], ['product', 'Product'], ['item', 'Item'], ['qty', 'Quantity'], ['unit_value', 'Value each (INR)'], ['value', 'Total value (INR)'], ['given_by', 'Given by']].map(([key, label]) => ({ key, label })),
+      rows.map((r) => ({ ...r, kind: r.kind === 'gift' ? 'brand reminder' : r.kind })));
+  }
+  const [raw] = await req.db.query(
+    `SELECT v.doctor_id, MAX(d.name) AS doctor, i.kind, ${DRUG_KEY} AS k, COALESCE(MAX(p.name), MAX(i.name)) AS item, SUM(x.qty) AS qty, SUM(x.qty * i.unit_value) AS value, SUM(i.unit_value IS NULL) AS unvalued, MAX(i.unit_value) AS dearest
+       ${from} GROUP BY v.doctor_id, i.kind, k ORDER BY doctor, i.kind DESC, item`, [y.from, y.to]);
+  const rows = raw.map((r) => ({ doctorId: r.doctor_id, doctor: r.doctor, kind: r.kind, item: r.item, qty: Number(r.qty), value: Number(r.value || 0), valueMissing: Number(r.unvalued) > 0,
+    over: r.kind === 'sample' ? Number(r.qty) > SAMPLE_PACKS_PER_YEAR : Number(r.dearest || 0) > REMINDER_MAX_VALUE }));
+  if (req.query.format === 'csv') return sendCsv(res, `ucpmp-${y.label}.csv`, [['doctor', 'Doctor'], ['kind', 'Type'], ['item', 'Product or item'], ['qty', 'Quantity'], ['value', 'Value (INR)'], ['over', 'Over the UCPMP limit'], ['valueMissing', 'Value missing']].map(([key, label]) => ({ key, label })),
+    rows.map((r) => ({ ...r, kind: r.kind === 'gift' ? 'brand reminder' : r.kind, over: r.over ? 'Yes' : 'No', valueMissing: r.valueMissing ? 'Yes' : 'No' })));
+  const [[inv]] = await req.db.query("SELECT COALESCE(SUM(taxable), 0) AS s FROM invoices WHERE status = 'active' AND invoice_date BETWEEN ? AND ?", [y.from, y.to]);
+  const total = (kind) => Math.round(rows.filter((r) => r.kind === kind).reduce((s, r) => s + r.value, 0) * 100) / 100;
+  const sales = Number(inv.s);
+  res.json({ year: y.startYear, label: y.label, from: y.from, to: y.to, packsPerDoctor: SAMPLE_PACKS_PER_YEAR, salesPct: SAMPLE_SALES_PCT, rows,
+    totals: { sampleValue: total('sample'), reminderValue: total('gift'), overLimit: rows.filter((r) => r.over).length, valueMissing: rows.filter((r) => r.valueMissing).length },
+    salesInDose: sales || null, sampleCap: sales ? Math.round(sales * SAMPLE_SALES_PCT) / 100 : null });
 });
 
 export default router;

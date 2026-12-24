@@ -10,7 +10,7 @@ export const optText = (max) => z.string().trim().max(max).nullish().transform((
 export const optNum = (max, { min = 0 } = {}) =>
   z.preprocess(
     (v) => (v === '' || v == null ? null : Number(v)),
-    z.number({ invalid_type_error: 'must be a number' }).min(min, `cannot be below ${min}`).max(max, 'is too large').nullable()
+    z.number({ error: 'must be a number' }).min(min, `cannot be below ${min}`).max(max, 'is too large').nullable()
   );
 /** Accepts 2026-03-31 or 31-03-2026 / 31/03/2026 (day first, as written in India). Blank = none. */
 export const optDate = z.preprocess((v) => {

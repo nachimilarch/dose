@@ -5,6 +5,7 @@ import { todayIST, dateStr, monthStr, bad, visibleIds, managesUser, sendCsv } fr
 import { num, r2 } from '../lib/books.js';
 import { renderPayslip } from '../lib/payslipHtml.js';
 import { notify } from '../notify/notify.js';
+import { seal, unsealProfile, sealSnapshot, unsealSnapshot } from '../lib/sealed.js';
 import { requireAddon } from '../middleware/addons.js';
 
 /** HR: salary profiles, ex-station allowance, payslips, compliance grades, leave balance, attendance corrections. */
@@ -38,7 +39,7 @@ router.get('/hr/employees', admin, async (req, res) => {
   const [rows] = await req.db.query(
     `SELECT u.id, u.full_name, u.designation, u.role, u.status, p.emp_code, p.doj, p.hq, p.bank_name, p.account_no, p.pan, p.basic, p.hra, p.special_allowance, p.conveyance, p.da_per_day, p.pf_applicable, p.esi_applicable, p.tds_monthly, p.uan, p.esi_no
        FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id WHERE u.role <> 'admin' ORDER BY u.full_name`);
-  res.json(rows);
+  res.json(rows.map(unsealProfile));
 });
 
 router.put('/hr/employees/:userId', admin, async (req, res) => {
@@ -58,7 +59,7 @@ router.put('/hr/employees/:userId', admin, async (req, res) => {
        ON DUPLICATE KEY UPDATE emp_code=VALUES(emp_code), doj=VALUES(doj), hq=VALUES(hq), bank_name=VALUES(bank_name), account_no=VALUES(account_no), pan=VALUES(pan),
          basic=VALUES(basic), hra=VALUES(hra), special_allowance=VALUES(special_allowance), conveyance=VALUES(conveyance), da_per_day=VALUES(da_per_day),
          pf_applicable=VALUES(pf_applicable), esi_applicable=VALUES(esi_applicable), tds_monthly=VALUES(tds_monthly), uan=VALUES(uan), esi_no=VALUES(esi_no)`,
-      [uid, p.empCode || null, p.doj || null, p.hq || null, p.bankName || null, p.accountNo || null, p.pan || null, p.basic, p.hra, p.specialAllowance, p.conveyance, p.daPerDay, p.pfApplicable ? 1 : 0, p.esiApplicable ? 1 : 0, p.tdsMonthly, p.uan || null, p.esiNo || null]);
+      [uid, p.empCode || null, p.doj || null, p.hq || null, p.bankName || null, seal(p.accountNo), seal(p.pan), p.basic, p.hra, p.specialAllowance, p.conveyance, p.daPerDay, p.pfApplicable ? 1 : 0, p.esiApplicable ? 1 : 0, p.tdsMonthly, seal(p.uan), seal(p.esiNo)]);
   } catch (e) {
     if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'That employee code is already used' });
     throw e;
@@ -142,8 +143,9 @@ async function workingDaysIn(db, month) {
 }
 
 export async function computePayslip(db, userId, month, lopMode = 'lop') {
-  const [[u]] = await db.query(
+  const [[row]] = await db.query(
     `SELECT u.id, u.full_name, u.designation, p.* FROM users u LEFT JOIN employee_profiles p ON p.user_id = u.id WHERE u.id = ?`, [userId]);
+  const u = row && unsealProfile(row);
   if (!u) return { error: 'User not found', status: 404 };
   if (!u.basic && !u.hra && !u.special_allowance && !u.conveyance && !u.da_per_day) return { error: `${u.full_name} has no salary structure yet. Set it under HR first.`, status: 409 };
   const wd = await workingDaysIn(db, month);
@@ -211,7 +213,7 @@ router.post('/hr/payslips', admin, async (req, res) => {
   await req.db.query(
     `INSERT INTO payslips (user_id, month, net_pay, snapshot, issued_by, issued_at) VALUES (?,?,?,?,?,NOW())
      ON DUPLICATE KEY UPDATE net_pay=VALUES(net_pay), snapshot=VALUES(snapshot), issued_by=VALUES(issued_by), issued_at=NOW()`,
-    [q.data.userId, `${q.data.month}-01`, p.netPay, JSON.stringify(p), req.user.id]);
+    [q.data.userId, `${q.data.month}-01`, p.netPay, sealSnapshot(JSON.stringify(p)), req.user.id]);
   await notify(req.db, q.data.userId, { kind: 'payslip', title: `Payslip for ${p.monthLabel} is ready`, body: 'You can view and print it from My payslips.', link: '/payslips' });
   res.status(201).json({ ok: true, netPay: p.netPay });
 });
@@ -237,7 +239,7 @@ router.get('/payslips/:id/html', async (req, res) => {
   const company = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
-  res.send(renderPayslip(JSON.parse(s.snapshot), company));
+  res.send(renderPayslip(JSON.parse(unsealSnapshot(s.snapshot)), company));
 });
 
 // ---------- compliance ----------

@@ -151,9 +151,9 @@ test('branding: only admins edit; logo is validated, stored per company and serv
 
 test('roles: a field executive cannot manage products or users', async () => {
   const ta = await login(A);
-  const create = await call('/api/users', { token: ta, method: 'POST', json: { username: 'eve', password: 'eve-password-12', fullName: 'Eve Exec', role: 'L1' } });
+  const create = await call('/api/users', { token: ta, method: 'POST', json: { username: 'eve', password: 'long-enough-pw-e2', fullName: 'Eve Exec', role: 'L1' } });
   assert.equal(create.status, 201);
-  const te = await login({ company: A.company, username: 'eve', password: 'eve-password-12' });
+  const te = await login({ company: A.company, username: 'eve', password: 'long-enough-pw-e2' });
   assert.equal((await call('/api/products', { token: te, method: 'POST', json: { code: 'X', name: 'X' } })).status, 403);
   assert.equal((await call('/api/users', { token: te })).status, 403);
   assert.equal((await call('/api/products', { token: te })).status, 200);
@@ -161,14 +161,14 @@ test('roles: a field executive cannot manage products or users', async () => {
 
 test('hierarchy: a manager sees doctors assigned to their team, a peer does not', async () => {
   const ta = await login(A);
-  const mk = (username, role, managerIds = []) => call('/api/users', { token: ta, method: 'POST', json: { username, password: `${username}-password-1`, fullName: username, role, managerIds } });
+  const mk = (username, role, managerIds = []) => call('/api/users', { token: ta, method: 'POST', json: { username, password: `long-enough-pw-${username[0]}`, fullName: username, role, managerIds } });
   const m = await mk('mona', 'L2');
   const e1 = await mk('ravi', 'L1', [m.body.id]);
   const e2 = await mk('sita', 'L1');
   await call('/api/doctors', { token: ta, method: 'POST', json: { name: 'Dr Ravi Patient', assignTo: [e1.body.id] } });
   await call('/api/doctors', { token: ta, method: 'POST', json: { name: 'Dr Sita Patient', assignTo: [e2.body.id] } });
-  const tm = await login({ company: A.company, username: 'mona', password: 'mona-password-1' });
-  const tr = await login({ company: A.company, username: 'ravi', password: 'ravi-password-1' });
+  const tm = await login({ company: A.company, username: 'mona', password: 'long-enough-pw-m' });
+  const tr = await login({ company: A.company, username: 'ravi', password: 'long-enough-pw-r' });
   const seenByManager = (await call('/api/doctors', { token: tm })).body.map((d) => d.name);
   assert.deepEqual(seenByManager, ['Dr Ravi Patient']);
   assert.deepEqual((await call('/api/doctors', { token: tr })).body.map((d) => d.name), ['Dr Ravi Patient']);

@@ -1,3 +1,4 @@
+import { CLEAR_2FA } from '../auth/twoFactor.js';
 import { Router } from 'express';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -403,9 +404,9 @@ async function tenantOr409(o, res) {
 router.get('/platform/orgs/:id/users', asyncH(async (req, res) => {
   const o = await orgOr404(req, res); if (!o) return;
   const t = await tenantOr409(o, res); if (!t) return;
-  const [rows] = await t.db.query('SELECT id, username, full_name, designation, role, email, phone, status, created_at FROM users ORDER BY FIELD(role, \'admin\', \'L3\', \'L2\', \'L1\'), full_name');
+  const [rows] = await t.db.query('SELECT id, username, full_name, designation, role, email, phone, status, (totp_enabled_at IS NOT NULL) AS two_factor, created_at FROM users ORDER BY FIELD(role, \'admin\', \'L3\', \'L2\', \'L1\'), full_name');
   await audit(req, o.id, 'users.view', `${rows.length} users`);
-  res.json(rows);
+  res.json(rows.map((r) => ({ ...r, two_factor: !!r.two_factor })));
 }));
 
 const userEdit = z.object({
@@ -466,6 +467,19 @@ router.post('/platform/orgs/:id/users/:uid/reset-password', limiter(30), asyncH(
   await t.db.query('INSERT INTO audit_log (user_id, action, entity, entity_id, meta) VALUES (?,?,?,?,?)', [null, 'support.password_reset', 'user', String(u.id), JSON.stringify({ operator: req.admin.email })]);
   await audit(req, o.id, 'user.password_reset', 'temporary password issued', u.username);
   res.json({ ok: true, username: u.username, temporaryPassword: temp, inactive: u.status !== 'active' });
+}));
+
+// The company's only admin lost their phone and recovery codes. Confirm who is asking by phone first: this removes their second step.
+router.post('/platform/orgs/:id/users/:uid/reset-2fa', limiter(30), asyncH(async (req, res) => {
+  const o = await orgOr404(req, res); if (!o) return;
+  const t = await tenantOr409(o, res); if (!t) return;
+  const [[u]] = await t.db.query('SELECT id, username, (totp_enabled_at IS NOT NULL) AS on2 FROM users WHERE id = ?', [Number(req.params.uid)]);
+  if (!u) return res.status(404).json({ error: 'User not found' });
+  if (!u.on2) return res.status(409).json({ error: 'This person does not use two-step sign-in' });
+  await t.db.query(`UPDATE users SET ${CLEAR_2FA}, password_changed_at = ? WHERE id = ?`, [Math.floor(Date.now() / 1000), u.id]);
+  await t.db.query('INSERT INTO audit_log (user_id, action, entity, entity_id, meta) VALUES (?,?,?,?,?)', [null, 'support.2fa_reset', 'user', String(u.id), JSON.stringify({ operator: req.admin.email })]);
+  await audit(req, o.id, 'user.2fa_reset', 'two-step sign-in removed', u.username);
+  res.json({ ok: true });
 }));
 
 // ---- Operators: who can use this console ----

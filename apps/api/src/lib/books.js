@@ -39,7 +39,7 @@ export async function nextNumber(conn, name) {
 }
 
 export async function sellerInfo(db) {
-  const [rows] = await db.query("SELECT `key`, value FROM settings WHERE `key` IN ('company_name','address','phone','email','gst_number','bank_details','invoice_terms','invoice_prefix')");
+  const [rows] = await db.query("SELECT `key`, value FROM settings WHERE `key` IN ('company_name','address','phone','email','gst_number','bank_details','invoice_terms','invoice_prefix','dl_number')");
   return Object.fromEntries(rows.map((r) => [r.key, r.value]));
 }
 

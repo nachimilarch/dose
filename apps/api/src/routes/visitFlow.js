@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { DRUG_KEY, SAMPLE_PACKS_PER_YEAR, sampleLimitMode, samplesThisYear } from '../lib/ucpmp.js';
 import { z } from 'zod';
 import { requireAuth, requireRole, requireWritableSubscription, teamUserIds } from '../middleware/auth.js';
 import { todayIST, dateStr, bad, managesUser } from '../lib/access.js';
@@ -96,10 +97,12 @@ router.get('/doctors/:id/visit-kit', async (req, res) => {
   const [[done]] = await req.db.query('SELECT id, visit_time FROM dcr_visits WHERE user_id = ? AND doctor_id = ? AND visit_date = ?', [req.user.id, d.id, todayIST()]);
   // What the rep holds that can be handed over in this call.
   const [items] = await req.db.query(
-    `SELECT i.id, i.kind, i.name, s.qty AS stock FROM item_stock s JOIN items i ON i.id = s.item_id
+    `SELECT i.id, i.kind, i.name, s.qty AS stock, ${DRUG_KEY} AS k FROM item_stock s JOIN items i ON i.id = s.item_id
       WHERE s.user_id = ? AND s.qty > 0 AND i.is_active = 1 ORDER BY FIELD(i.kind,'sample','gift','literature'), i.name`, [req.user.id]);
+  // UCPMP: packs of the same drug this doctor already had this year, so the rep sees it before giving more.
+  const had = (await sampleLimitMode(req.db)) === 'off' ? null : await samplesThisYear(req.db, d.id, todayIST());
   res.json({
-    items,
+    items: items.map(({ k, ...i }) => (i.kind === 'sample' && had ? { ...i, givenThisYear: had.get(k) || 0, yearlyLimit: SAMPLE_PACKS_PER_YEAR } : i)),
     doctor: { id: d.id, name: d.name, category: d.category, speciality: d.speciality, area: d.area, address: d.address,
       latitude: hasPin(d) ? Number(d.latitude) : null, longitude: hasPin(d) ? Number(d.longitude) : null,
       locationSetAt: d.location_set_at, locationSetBy: d.location_set_by_name },

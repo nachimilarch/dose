@@ -25,7 +25,7 @@ export const NAV: NavGroup[] = [
     { id: 'visits', label: 'Call reports', short: 'Reports', to: '/visits', icon: IoLocationOutline, iconOn: IoLocation },
     { id: 'compliance', label: 'Compliance', to: '/compliance', icon: IoShieldCheckmarkOutline, iconOn: IoShieldCheckmark, plan: 'insights' },
     { id: 'chemist-calls', label: 'Chemist calls', short: 'Chemists', to: '/chemist-calls', icon: IoBagHandleOutline, iconOn: IoBagHandle },
-    { id: 'items', label: 'Samples & gifts', short: 'Samples', to: '/items', icon: IoGiftOutline, iconOn: IoGift },
+    { id: 'items', label: 'Samples & inputs', short: 'Samples', to: '/items', icon: IoGiftOutline, iconOn: IoGift },
     { id: 'coverage', label: 'Coverage', to: '/coverage', icon: IoPieChartOutline, iconOn: IoPieChart, plan: 'insights' },
     { id: 'rollup', label: 'Roll-up', to: '/rollup', icon: IoStatsChartOutline, iconOn: IoStatsChart, roles: MGR, plan: 'insights' },
     { id: 'rcpa', label: 'RCPA', to: '/rcpa', icon: IoClipboardOutline, iconOn: IoClipboard, plan: 'insights' },

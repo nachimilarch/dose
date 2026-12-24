@@ -282,7 +282,7 @@ registerImporter(router, {
 
 // ---------------- targets ----------------
 const monthCell = z.string().trim().refine((s) => /^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/.test(s), 'must be a month like 2026-11').transform((s) => `${s.slice(0, 7)}-01`);
-const intCell = z.preprocess((v) => (v === '' || v == null ? null : Number(v)), z.number({ invalid_type_error: 'must be a number' }).int('must be a whole number').min(0).max(10_000_000).nullable());
+const intCell = z.preprocess((v) => (v === '' || v == null ? null : Number(v)), z.number({ error: 'must be a number' }).int('must be a whole number').min(0).max(10_000_000).nullable());
 const targetRow = z.object({
   username: z.string().trim().toLowerCase().min(1),
   product_code: z.string().trim().min(1).max(40),

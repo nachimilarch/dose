@@ -31,8 +31,10 @@ function DocForm({ kind, onClose, onDone }: { kind: 'invoice' | 'credit' | 'debi
     const ls = lines.map((l) => ({ batchId: Number(l.batchId), qty: Number(l.qty), ...(isInvoice ? { free: Number(l.free) || 0 } : {}), ...(l.rate ? { rate: Number(l.rate) } : {}) }));
     try {
       const body = isInvoice ? { partyId: Number(partyId), date, billType, discountPct: Number(discount) || 0, notes: notes || undefined, lines: ls } : { partyId: Number(partyId), date, remarks: notes || undefined, lines: ls };
-      const r = await api<{ invoice_no?: string; note_no?: string; invoiceNo?: string; noteNo?: string }>(isInvoice ? '/invoices' : `/notes/${kind}`, { json: body });
-      toast(`Created ${r.invoice_no ?? r.invoiceNo ?? r.note_no ?? r.noteNo ?? ''}`.trim()); onDone();
+      const r = await api<{ invoice_no?: string; note_no?: string; invoiceNo?: string; noteNo?: string; ewayBill?: boolean }>(isInvoice ? '/invoices' : `/notes/${kind}`, { json: body });
+      toast(`Created ${r.invoice_no ?? r.invoiceNo ?? r.note_no ?? r.noteNo ?? ''}`.trim());
+      if (r.ewayBill) toast('This invoice is over ₹50,000. Make an e-way bill on the government portal before the goods move.', true);
+      onDone();
     } catch (err) { setError(errMsg(err)); } finally { setBusy(false); }
   }
   const title = isInvoice ? 'New invoice' : kind === 'credit' ? 'New credit note (sales return)' : 'New debit note (purchase return)';

@@ -101,7 +101,7 @@ Per-user plans (since 2026-12-10, platform migration `009_user_plans.sql`). List
 |---|---|---|---|
 | **Starter** (`PRICE_STARTER_PAISE=29900`) | ₹299 | 1 to 15 | Doctor calls with e-detailing and geofenced reports, GPS attendance, tour and day planning, expenses and leave |
 | **Growth** (`PRICE_GROWTH_PAISE=49900`) | ₹499 | 5+ | Starter + RCPA, campaigns, targets, secondary sales, reports and live map, compliance grades, imports, AI assistant |
-| **Enterprise** (`PRICE_ENTERPRISE_PAISE=79900`) | ₹799 | 50+ | Growth + Billing and Payslips included, priority support. Annual contract, set up by the operator. Admin two-factor sign-in is listed as *coming soon* (not built). |
+| **Enterprise** (`PRICE_ENTERPRISE_PAISE=79900`) | ₹799 | 50+ | Growth + Billing and Payslips included, priority support. Annual contract, set up by the operator. |
 
 - **Add-ons, ₹99 per user per month each** on Starter and Growth (prices edited in the operator console under **Pricing**):
   **Billing** (invoices, notes, purchases, batch stock, customer payments, outstanding, sales and GST reports) and
@@ -131,7 +131,7 @@ Go-live checklist:
 1. Create a Razorpay account, put `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` in the env. (`RAZORPAY_PLAN_ID` is no longer used:
    plans are created automatically per price.)
 2. In Razorpay Dashboard add a webhook to `https://<your-host>/api/webhooks/razorpay` with events
-   `subscription.authenticated|activated|charged|pending|halted|cancelled|completed|paused|resumed`; set its secret as `RAZORPAY_WEBHOOK_SECRET`.
+   `subscription.authenticated|activated|charged|pending|halted|cancelled|completed|paused|resumed` and `refund.processed`; set its secret as `RAZORPAY_WEBHOOK_SECRET`.
 3. Set `SELLER_NAME`, `SELLER_GSTIN`, `SELLER_ADDRESS`.
 4. Existing installs: run `npm run migrate:platform` and `npm run migrate:tenants`.
 5. Test everything in Razorpay **test mode** first. Not yet verified against real Razorpay.
@@ -146,7 +146,8 @@ Set `SMTP_HOST` (+ `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`), `MAIL_
   `PLATFORM_REQUIRE_2FA=false` switches the two-factor requirement off (not recommended).
 - Daily backup of every active company (encrypted with a key derived from `MASTER_KEY`, 14 days kept, newest 3 always kept):
   `0 2 * * *  cd /path/to/apps/api && node scripts/backup-tenants.js` (settings: `BACKUP_DIR`, `BACKUP_KEEP_DAYS`).
-  **Copy `BACKUP_DIR` off the server too, and keep `MASTER_KEY` somewhere safe: without it backups cannot be read.**
+  Each one is checked after it is made and copied to S3 when `BACKUP_S3_BUCKET` is set. **Keep `MASTER_KEY` somewhere safe: without it backups cannot be read.**
+  Off-site copies, alerts, quarterly checks and what to do in a breach: `docs/OPERATIONS.md`.
 - Restore from the console (takes a safety copy first, rolls back if it fails) or `node scripts/restore-tenant.js <company-code> <file> --yes`.
 - Company admins can download all their own data from Company settings (`GET /api/export`, no password hashes).
 - Console actions: dashboard (companies, users, MRR, revenue by month, trials ending, overdue payments, backups), companies and health,
@@ -155,6 +156,14 @@ Set `SMTP_HOST` (+ `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`), `MAIL_
   find a user across all companies, payments across all companies, enter a company as any active user (1 hour, support banner),
   operators (disable/enable), and an activity log of every superadmin action, including every change made while entered into a company.
   Razorpay refunds and payment retries are not done from the console: use the Razorpay dashboard.
+
+## Privacy and compliance
+- **Two-step sign-in** (authenticator app, recovery codes) for every user under Your account; an admin can require it of all admins. Sign-ins are logged.
+- **Privacy & data** (admin): location notice record, requests and grievances (people can send their own), exports, doctor erasure, retention, audit log, and the AI switch (off until an admin turns it on).
+- Bank account, PAN, UAN and ESI numbers are encrypted in the database.
+- **UCPMP 2024:** yearly limit of 12 sample packs per drug per doctor (warn or block), brand reminders up to Rs 1,000, yearly report with CSV.
+- **GST:** place of supply, drug licence, reverse charge and signatory on invoices, 16-character numbers, credit notes for refunds, e-way bill reminder over Rs 50,000.
+- Not done: e-invoice (IRN) and e-way bill generation, PF/ESI/TDS calculation and filing.
 
 ## What is not built
 See `docs/SCOPE_GAP.md` (compared with the original plan) and `docs/ROADMAP.md`.

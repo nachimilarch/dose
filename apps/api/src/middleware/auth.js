@@ -20,18 +20,24 @@ export async function requireAuth(req, res, next) {
     }
     const tenant = await getTenant(payload.org);
     if (!tenant) return res.status(401).json({ error: 'Company account is not available' });
-    const [rows] = await tenant.db.query('SELECT id, username, full_name, role, status, password_changed_at FROM users WHERE id = ?', [payload.sub]);
+    const [rows] = await tenant.db.query(`SELECT id, username, full_name, role, status, password_changed_at, (totp_enabled_at IS NOT NULL) AS has2fa,
+        (SELECT value FROM settings WHERE \`key\` = 'require_admin_2fa') AS need2fa FROM users WHERE id = ?`, [payload.sub]);
     const user = rows[0];
     if (!user || user.status !== 'active') return res.status(401).json({ error: 'User is not active' });
     // A password change or reset signs out every session issued before it.
-    if (user.password_changed_at && payload.iat < Number(user.password_changed_at)) return res.status(401).json({ error: 'Your password was changed. Please sign in again.' });
-    delete user.password_changed_at;
+    if (user.password_changed_at && payload.iat < Number(user.password_changed_at)) return res.status(401).json({ error: 'Your sign-in details changed. Please sign in again.' });
+    req.twoFactor = { enabled: !!user.has2fa, mustSetUp: user.role === 'admin' && !user.has2fa && user.need2fa === '1' && !payload.imp };
+    delete user.password_changed_at; delete user.has2fa; delete user.need2fa;
     req.org = tenant.org;
     req.db = tenant.db; // a connection that can only see this company's database
     req.user = user;
     // While the company is in setup only its admin works; everyone else waits for the free trial to start.
     if (user.role !== 'admin' && !req.originalUrl.startsWith('/api/auth/me') && (await orgInSetup(tenant.org.id))) {
       return res.status(403).json({ code: 'SETUP_PENDING', error: 'Your company is still being set up. Your admin will let you know when DOSE is ready.' });
+    }
+    // The company requires two-step sign-in for admins: until this admin sets it up, only the account pages work.
+    if (req.twoFactor.mustSetUp && !req.originalUrl.startsWith('/api/auth/')) {
+      return res.status(403).json({ code: 'TWO_FACTOR_SETUP', error: 'Your company requires two-step sign-in for admins. Set it up on your Account page to continue.' });
     }
     if (payload.imp) {
       req.impersonator = payload.imp; // set when a platform admin entered this company for support

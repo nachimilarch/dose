@@ -63,13 +63,18 @@ async function spend(req) {
   return r.affectedRows === 1;
 }
 
+/** The company's own switch (Privacy tools). Off unless an admin turned it on. */
+const companyAllows = async (db) => (await db.query("SELECT value FROM settings WHERE `key` = 'ai_enabled'"))[0][0]?.value === '1';
+
 router.get('/ai/status', async (req, res) => {
   const [[u]] = await req.db.query('SELECT requests FROM ai_usage WHERE user_id = ? AND day = ?', [req.user.id, todayIST()]);
-  res.json({ enabled: !!config.ANTHROPIC_API_KEY, dailyLimit: config.AI_DAILY_LIMIT, used: u?.requests || 0 });
+  const allowed = await companyAllows(req.db);
+  res.json({ enabled: !!config.ANTHROPIC_API_KEY && allowed, available: !!config.ANTHROPIC_API_KEY, companyAllows: allowed, dailyLimit: config.AI_DAILY_LIMIT, used: u?.requests || 0 });
 });
 
 const run = async (req, res, question, history = [], days = 30) => {
   if (!config.ANTHROPIC_API_KEY) return res.status(503).json({ error: 'The assistant is not switched on for this service yet.' });
+  if (!(await companyAllows(req.db))) return res.status(403).json({ code: 'AI_OFF', error: 'Your company has not turned on the AI assistant. An admin can do that under Privacy tools.' });
   if (!(await spend(req))) return res.status(429).json({ error: `You have used today's ${config.AI_DAILY_LIMIT} assistant questions. Try again tomorrow.` });
   const ctx = await buildContext(req, days);
   const [[me]] = await req.db.query('SELECT full_name FROM users WHERE id = ?', [req.user.id]);

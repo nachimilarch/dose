@@ -12,6 +12,8 @@ import mysql from 'mysql2/promise';
 import { config } from '../config.js';
 import { platform } from '../db/platform.js';
 import { invalidateTenant } from '../db/tenants.js';
+import { unsealRow } from '../lib/sealed.js';
+import { offsiteEnabled, uploadOffsite } from './offsite.js';
 
 /**
  * Per-company backup = one archive holding that company's rows (JSON lines, one file per table),
@@ -66,8 +68,10 @@ async function stageData(org, stage, { includeSecrets }) {
       const out = fs.createWriteStream(path.join(stage, 'data', `${t}.ndjson`));
       let n = 0;
       const rows = conn.connection.query(`SELECT * FROM ${q(t)}`).stream({ highWaterMark: 200 });
-      for await (const row of rows) {
-        if (!includeSecrets && t === 'users') row.password_hash = null;
+      for await (const raw of rows) {
+        // The customer's own export is readable and holds no sign-in secrets; a backup keeps everything exactly as stored.
+        const row = includeSecrets ? raw : unsealRow(t, raw);
+        if (!includeSecrets && t === 'users') for (const k of ['password_hash', 'totp_secret_enc', 'totp_last_step', 'totp_recovery']) row[k] = null;
         const line = JSON.stringify(Object.fromEntries(Object.entries(row).map(([k, v]) => [k, encodeValue(v)]))) + '\n';
         if (!out.write(line)) await once(out, 'drain');
         n++;
@@ -97,7 +101,7 @@ async function stageData(org, stage, { includeSecrets }) {
 }
 
 async function writeArchive(stage, destFile, { encrypt }) {
-  const archive = tar.c({ gzip: true, cwd: stage, portable: true }, ['.']);
+  const archive = tar.create({ gzip: true, cwd: stage, portable: true }, ['.']);
   const out = fs.createWriteStream(destFile, { mode: 0o600 });
   const hash = crypto.createHash('sha256');
   const write = async (buf) => { hash.update(buf); if (!out.write(buf)) await once(out, 'drain'); };
@@ -164,9 +168,16 @@ async function extractArchive(file, dest) {
       await fd.read(tag, 0, 16, size - 16);
       const decipher = crypto.createDecipheriv('aes-256-gcm', key(), iv);
       decipher.setAuthTag(tag);
-      await pipeline(fs.createReadStream(file, { start: 16, end: size - 17 }), decipher, tar.x({ cwd: dest }));
+      // Decrypted to a private file first, so nothing is unpacked before the authentication tag has been checked.
+      const plain = `${dest}.tgz`;
+      try {
+        await pipeline(fs.createReadStream(file, { start: 16, end: size - 17 }), decipher, fs.createWriteStream(plain, { mode: 0o600 }));
+        await tar.extract({ file: plain, cwd: dest, strict: true });
+      } finally {
+        await fsp.rm(plain, { force: true });
+      }
     } else {
-      await pipeline(fs.createReadStream(file), tar.x({ cwd: dest }));
+      await tar.extract({ file, cwd: dest, strict: true });
     }
   } finally {
     await fd.close();
@@ -178,6 +189,40 @@ async function readManifest(stage) {
   try { m = JSON.parse(await fsp.readFile(path.join(stage, 'manifest.json'), 'utf8')); } catch { throw new Error('This is not a DOSE backup (no manifest)'); }
   if (m.app !== 'cipher-saas' || m.format !== FORMAT) throw new Error('Unsupported backup format');
   return m;
+}
+
+/**
+ * Proves a recorded backup can be used, without touching live data: the file hash matches the catalogue, it decrypts and unpacks,
+ * and every table and uploaded file listed in its manifest is there in full. The result is written to the catalogue.
+ */
+export async function verifyBackup(id, file) {
+  const stage = await fsp.mkdtemp(path.join(os.tmpdir(), 'cipher-vf-'));
+  try {
+    const [[b]] = await platform.query('SELECT sha256 FROM backups WHERE id = ?', [id]);
+    const hash = crypto.createHash('sha256');
+    for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+    if (hash.digest('hex') !== b.sha256) throw new Error('The file is not the one that was written (hash differs)');
+    await extractArchive(file, stage);
+    const m = await readManifest(stage);
+    let rows = 0;
+    for (const [t, want] of Object.entries(m.tables)) {
+      let n = 0;
+      for await (const line of readline.createInterface({ input: fs.createReadStream(path.join(stage, 'data', `${t}.ndjson`)), crlfDelay: Infinity })) if (line) { JSON.parse(line); n++; }
+      if (n !== want) throw new Error(`Table ${t} has ${n} rows, expected ${want}`);
+      rows += n;
+    }
+    let files = 0;
+    const dir = path.join(stage, 'files', String(m.org.id));
+    if (fs.existsSync(dir)) for await (const e of await fsp.opendir(dir, { recursive: true })) if (e.isFile()) files++;
+    if (files !== m.files) throw new Error(`${files} uploaded files, expected ${m.files}`);
+    await platform.query('UPDATE backups SET verified_at = NOW(), verify_error = NULL WHERE id = ?', [id]);
+    return { tables: Object.keys(m.tables).length, rows, files };
+  } catch (e) {
+    await platform.query('UPDATE backups SET verify_error = ? WHERE id = ?', [String(e.message).slice(0, 500), id]);
+    throw e;
+  } finally {
+    await fsp.rm(stage, { recursive: true, force: true });
+  }
 }
 
 /** Keeps the platform's user directory (used for password reset) in step with the restored users table. */
@@ -292,8 +337,18 @@ export async function backupAll({ kind = 'scheduled', log = console.log } = {}) 
   for (const o of orgs) {
     try {
       const r = await createBackup(o.id, { kind });
-      ok++;
       log(`[backup] ${o.slug}: ${path.basename(r.file)} (${r.bytes} bytes)`);
+      await verifyBackup(r.id, r.file);
+      if (offsiteEnabled()) {
+        try {
+          await uploadOffsite(r.file);
+          await platform.query('UPDATE backups SET offsite_at = NOW(), offsite_error = NULL WHERE id = ?', [r.id]);
+        } catch (e) {
+          await platform.query('UPDATE backups SET offsite_error = ? WHERE id = ?', [String(e.message).slice(0, 500), r.id]);
+          throw new Error(`copy to S3 failed: ${e.message}`);
+        }
+      }
+      ok++;
     } catch (e) {
       failed.push({ slug: o.slug, error: e.message });
       log(`[backup] ${o.slug} FAILED: ${e.message}`);

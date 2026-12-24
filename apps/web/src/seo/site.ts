@@ -187,7 +187,7 @@ Key facts:
 - Who it is for: ${ENTITY.audience}
 - Maker: ${ENTITY.maker} (legal name ${BIZ.legalName}), ${BIZ.address}. Phone ${BIZ.phone}, email ${BIZ.email}.
 - Pricing (per user per month, plus GST): Starter ₹${PRICES.starter} (1 to 15 users), Growth ₹${PRICES.growth} (5 or more users), Enterprise ₹${PRICES.enterprise} (50 or more users, annual contract, Billing and Payslips included). Billing and Payslips add-ons ₹${ADDON} each on Starter and Growth. ${ANNUAL_OFF}% off when paid yearly (Starter and Growth). Free trial: ${TRIAL_DAYS} days, up to ${TRIAL_USERS} users, every feature, no card, starts after setup.
-- Not included today: e-invoice (IRN) and e-way bill generation, PF/ESI/TDS in payslips, two-factor sign-in for company admins.
+- Not included today: e-invoice (IRN) and e-way bill generation, PF/ESI/TDS in payslips.
 
 ## Pages
 ${pages.map((r) => `- [${r.crumb ?? 'Home'}](${ORIGIN}${r.path}): ${r.description}`).join('\n')}

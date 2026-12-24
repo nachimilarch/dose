@@ -1,6 +1,9 @@
 import 'dotenv/config';
 import { z } from 'zod';
 
+// A field left out says "Required", instead of zod's "Invalid input: expected string, received undefined".
+z.config({ customError: (i) => (i.code === 'invalid_type' && i.input === undefined ? 'Required' : undefined) });
+
 const schema = z.object({
   NODE_ENV: z.string().default('development'),
   PORT: z.coerce.number().default(8100),
@@ -50,6 +53,14 @@ const schema = z.object({
   BACKUP_DIR: z.string().default('./backups'),
   BACKUP_KEEP_DAYS: z.coerce.number().int().min(1).default(14),
   BACKUP_ENCRYPT: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
+
+  // Second copy of each backup in S3 (optional: without a bucket, backups stay on this server only). See backup/offsite.js.
+  BACKUP_S3_BUCKET: z.string().optional(),
+  BACKUP_S3_PREFIX: z.string().default('dose-backups'),
+  BACKUP_S3_REGION: z.string().default('ap-south-1'), // Mumbai: customer data stays in India
+  BACKUP_S3_ENDPOINT: z.string().optional(), // only for S3-compatible storage and tests
+  ALERT_EMAIL: z.string().email().optional(), // who scripts/health-alert.js tells when something is wrong
+  SECURITY_CONTACT: z.string().default('info@milarch.in'), // printed in /.well-known/security.txt
 
   // ---- Notifications (all optional) ----
   EXPO_PUSH_URL: z.string().default('https://exp.host/--/api/v2/push/send'),

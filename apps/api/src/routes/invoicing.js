@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requireAuth, requireRole, requireWritableSubscription } from '../middleware/auth.js';
 import { todayIST, dateStr, bad } from '../lib/access.js';
 import { BookError, num, r2, fy, tx, nextNumber, sellerInfo, stateOf, priceLine, moveStock, PAID_SQL } from '../lib/books.js';
-import { renderDocument } from '../lib/invoiceHtml.js';
+import { renderDocument, EWAY_LIMIT } from '../lib/invoiceHtml.js';
 import { requireAddon } from '../middleware/addons.js';
 
 /** GST invoices (PTS / PTR / MRP) with batch stock, and credit/debit notes. Managers can read; only admins issue and cancel. */
@@ -70,7 +70,7 @@ router.post('/invoices', admin, async (req, res) => {
         [inv.insertId, l.b.id, l.b.product_id, l.b.name, l.b.batch, l.b.expiry, l.b.hsn_code, l.qty, l.free, l.rate, l.b.mrp, l.gstPct, l.taxable, l.gst]);
       await moveStock(conn, { batchId: l.b.id, productId: l.b.product_id, delta: -(l.qty + l.free), refType: 'INVOICE', refNo: no, date, userId: req.user.id, allowNegative: true });
     }
-    return { id: inv.insertId, invoiceNo: no, taxable, gst, roundOff, grand, negativeStock: negative };
+    return { id: inv.insertId, invoiceNo: no, taxable, gst, roundOff, grand, negativeStock: negative, ewayBill: grand > EWAY_LIMIT };
   });
   res.status(201).json(out);
 });
@@ -101,7 +101,7 @@ async function loadInvoice(db, id) {
 router.get('/invoices/:id', managers, async (req, res) => {
   const x = await loadInvoice(req.db, Number(req.params.id));
   if (!x) return res.status(404).json({ error: 'Invoice not found' });
-  res.json({ invoice: { ...x.inv, paid: Number(x.inv.paid) }, party: x.party, lines: x.lines, collections: x.collections });
+  res.json({ invoice: { ...x.inv, paid: Number(x.inv.paid) }, ewayBill: x.inv.status === 'active' && Number(x.inv.grand) > EWAY_LIMIT, party: x.party, lines: x.lines, collections: x.collections });
 });
 
 router.get('/invoices/:id/html', managers, async (req, res) => {

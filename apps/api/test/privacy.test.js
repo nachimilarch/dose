@@ -122,10 +122,13 @@ test('request register: due date, closing needs an outcome, overdue shows', asyn
   assert.equal((await call('/api/privacy/requests', k.t.rep)).status, 403);
 });
 
-test('retention: unset keeps everything; a setting deletes older GPS points and is audited', async () => {
+test('retention: a new company starts with the suggested periods; unset keeps everything; a setting deletes older GPS points and is audited', async () => {
   const { applyRetentionFor } = await import('../src/lib/retention.js');
   const db = await k.tenantDb();
   await db.query('INSERT INTO location_pings (user_id, latitude, longitude, recorded_at) VALUES (?, 17.4, 78.3, DATE_SUB(NOW(), INTERVAL 400 DAY))', [k.id.rep]);
+  const start = (await call('/api/privacy/retention', k.t.admin)).body;
+  assert.deepEqual([start.location_pings.days, start.notifications.days, start.audit_log.days], [365, 180, null]);
+  assert.equal((await call('/api/privacy/retention', k.t.admin, 'PUT', { location_pings: null, notifications: null })).status, 200);
   assert.deepEqual(await applyRetentionFor(db), {}); // nothing set: nothing deleted
   assert.equal((await call('/api/privacy/retention', k.t.admin, 'PUT', { location_pings: 5 })).status, 400); // below the floor
   assert.equal((await call('/api/privacy/retention', k.t.admin, 'PUT', { location_pings: 365 })).status, 200);

@@ -13,9 +13,9 @@ export const BIZ = {
   email: 'info@milarch.in',
   address: '28-148/7, Dinakar Nagar, Vinayak Nagar, Ramakrishna Puram, Hyderabad, Telangana 500056, India',
   gstin: '36AAOCM4584C1Z8',
-  updated: '10 December 2026',
-  // Grievance Officer under the IT Rules 2011 and the DPDP Act. Fill in the name once appointed; until then the contact email is shown.
-  grievanceName: '',
+  updated: '24 December 2026',
+  // Grievance Officer under the IT Rules 2011 and the DPDP Act.
+  grievanceName: 'Nachiketh Desai',
   grievanceEmail: 'info@milarch.in',
 };
 
@@ -45,7 +45,7 @@ const Contact = () => (
 const Grievance = () => (
   <p>
     <strong>Grievance Officer{BIZ.grievanceName ? `: ${BIZ.grievanceName}` : ''}</strong>, {BIZ.legalName}, {BIZ.address}. Email <a href={`mailto:${BIZ.grievanceEmail}`}>{BIZ.grievanceEmail}</a> with “Grievance” in the subject.
-    We acknowledge a grievance within 2 working days and respond as soon as we can, within the period the law sets.
+    We acknowledge a grievance within 2 working days and resolve it as soon as we can, and within one month of receiving it.
   </p>
 );
 
@@ -97,10 +97,10 @@ const BODY: Record<string, () => ReactNode> = {
         <li><strong>Amazon Web Services</strong> (Mumbai region, India): hosting and backups.</li>
         <li><strong>Razorpay</strong> (India): subscription payments.</li>
         <li><strong>Our email delivery provider</strong>: account and billing emails.</li>
-        <li><strong>Anthropic</strong> (United States): only if your company uses the optional AI assistant. When a user asks it a question, the names, designations and work figures (calls, attendance, RCPA, targets, pending claims) of the people that user can already see are sent to answer it. Doctor and chemist details, phone numbers and locations are not sent. This is a transfer outside India; your company can leave the assistant unused.</li>
+        <li><strong>Anthropic</strong> (United States): only if an administrator of your company turns on the optional AI assistant, which is off until then. When a user asks it a question, the question as typed, recent messages in that chat, and the names, designations and work figures (calls, attendance, RCPA, targets, pending claims) of the people that user can already see are sent to answer it. We do not add doctor and chemist details, phone numbers or locations, but anything a user types is sent. This is a transfer outside India, and an administrator can turn it off at any time.</li>
       </ul>
       <h2>Storage and security</h2>
-      <p>Each company’s data lives in its own database on servers in India, with encrypted backups. Passwords are stored hashed, connections use HTTPS, and access is controlled by role.</p>
+      <p>Each company’s data lives in its own database on servers in India, with encrypted backups. Passwords are stored hashed, employees’ bank account, PAN, UAN and ESI numbers are encrypted in the database, connections use HTTPS, sign-ins are logged, access is controlled by role, and every user can turn on two-step sign-in. If you find a security problem, please write to <a href={`mailto:${BIZ.email}`}>{BIZ.email}</a>.</p>
       <h2>If something goes wrong</h2>
       <p>If we become aware of a breach affecting personal data, we will inform the affected customers without undue delay, and the Data Protection Board of India and affected people where the law requires, with what happened, its likely impact and what is being done.</p>
       <h2>Children</h2>
@@ -108,7 +108,7 @@ const BODY: Record<string, () => ReactNode> = {
       <h2>Retention and deletion</h2>
       <p>We keep data while your subscription is active. Company administrators can set how long route points, read notifications and audit records are kept. If a company closes its account, a final backup is kept for 90 days and then deleted. You can export your data at any time and ask us to delete it. Some records, such as tax invoices, may have to be kept for longer by law.</p>
       <h2>Your rights</h2>
-      <p>Under the Digital Personal Data Protection Act, 2023 you may ask for a summary of your personal data and how it is used, ask to correct, complete or erase it, withdraw consent where you gave it, nominate someone to act for you, and raise a grievance. Users can download a copy of their own data from Your account. Employees, doctors and chemists should first ask the company that uses {BIZ.brand}; company administrators have tools to export, correct and erase data and to log each request. You can also contact our Grievance Officer below. If you are not satisfied with the answer, you may complain to the Data Protection Board of India.</p>
+      <p>Under the Digital Personal Data Protection Act, 2023 you may ask for a summary of your personal data and how it is used, ask to correct, complete or erase it, withdraw consent where you gave it, nominate someone to act for you, and raise a grievance. Users can download a copy of their own data, and send their company a request or complaint, from Your account. Employees, doctors and chemists should first ask the company that uses {BIZ.brand}; company administrators have tools to export, correct and erase data and to log each request. You can also contact our Grievance Officer below. If you are not satisfied with the answer, you may complain to the Data Protection Board of India.</p>
       <h2>Grievance Officer</h2>
       <Grievance />
       <h2>Cookies</h2>
@@ -127,11 +127,11 @@ const BODY: Record<string, () => ReactNode> = {
       <h2>3. Our people</h2>
       <p>Only our staff who need access to provide support or fix problems can reach customer data, under confidentiality duties. Support access to a company is recorded in the customer’s audit log and our own.</p>
       <h2>4. Security</h2>
-      <p>We keep reasonable security safeguards, including: a separate database and database user for each customer; HTTPS for all connections; hashed passwords; encryption of backups and of stored secrets; role-based access; two-step sign-in for our operators; rate limits on sign-in; and audit logs.</p>
+      <p>We keep reasonable security safeguards, including: a separate database and database user for each customer; HTTPS for all connections; hashed passwords; encryption of backups, of stored secrets and of employees’ bank account, PAN, UAN and ESI numbers; role-based access; two-step sign-in for our operators, and available to every user; rate limits on sign-in; and logs of sign-ins and administrator changes.</p>
       <h2>5. Sub-processors</h2>
       <p>We use the providers listed in the <Link to="/privacy">Privacy Policy</Link>. We will give at least 30 days’ notice on this page before adding a new provider that processes customer personal data, and the customer may stop using {BIZ.brand} if it objects.</p>
       <h2>6. Data outside India</h2>
-      <p>Customer data is hosted in India. The optional AI assistant sends limited data to Anthropic in the United States when a user asks it a question, as described in the Privacy Policy. We will follow any restriction the Government of India places on transfers to particular countries.</p>
+      <p>Customer data is hosted in India. The optional AI assistant is off until an administrator of the customer turns it on. It then sends limited data to Anthropic in the United States when a user asks it a question, as described in the Privacy Policy. We will follow any restriction the Government of India places on transfers to particular countries.</p>
       <h2>7. Breaches</h2>
       <p>We will tell the customer without undue delay after becoming aware of a personal data breach affecting its data, and give the information it needs to inform the Data Protection Board and affected people.</p>
       <h2>8. Requests and help</h2>

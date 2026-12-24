@@ -2,16 +2,17 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { Field, Modal, errMsg, useToast } from '../components/ui';
 import { downloadWithAuth } from '../components/ImportDialog';
+import { REQUEST_KIND as KIND } from '../components/MyPrivacyRequests';
 import { Empty } from './fieldKit';
 
 type Notice = { action: 'granted' | 'withdrawn'; version: string; current: boolean; at: string } | null;
 type Person = { id: number; name: string; username: string; role: string; notices: Record<string, Notice> };
 type Req = { id: number; subject_kind: string; subject_ref: string | null; subject_name: string; kind: string; details: string | null; status: string; received_on: string; due_on: string; outcome: string | null; overdue: boolean; handled_by_name: string | null };
-type Retention = Record<string, { label: string; min: number; days: number | null }>;
+type Retention = Record<string, { label: string; min: number; suggested?: number | null; days: number | null }>;
 type AuditRow = { id: number; user_name: string | null; action: string; entity: string | null; entity_id: string | null; meta: string | null; created_at: string };
+type Ai = { enabled: boolean; disclosure: { version: string; text: string } };
 type Doctor = { id: number; name: string; area?: string | null };
 
-const KIND: Record<string, string> = { access: 'Copy of data', correction: 'Correction', erasure: 'Erasure', grievance: 'Grievance', withdraw_consent: 'Withdraw consent', nomination: 'Nomination', other: 'Other' };
 const day = (s: string | null) => (s ? String(s).slice(0, 10) : '');
 const when = (s: string) => new Date(s).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
@@ -22,6 +23,8 @@ export function PrivacyTools() {
   const [reqs, setReqs] = useState<Req[] | null>(null);
   const [ret, setRet] = useState<Retention | null>(null);
   const [log, setLog] = useState<AuditRow[] | null>(null);
+  const [show, setShow] = useState<'changes' | 'signins'>('changes');
+  const [ai, setAi] = useState<Ai | null>(null);
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [adding, setAdding] = useState(false);
   const [erase, setErase] = useState<Doctor | null>(null);
@@ -32,10 +35,11 @@ export function PrivacyTools() {
     api<{ people: Person[] }>('/privacy/consents').then((r) => setPeople(r.people)).catch(fail);
     api<Req[]>('/privacy/requests').then(setReqs).catch(fail);
     api<Retention>('/privacy/retention').then(setRet).catch(fail);
-    api<AuditRow[]>('/privacy/audit?limit=100').then(setLog).catch(fail);
+    api<Ai>('/privacy/ai').then(setAi).catch(fail);
     api<Doctor[]>('/doctors').then((d) => setDoctors(Array.isArray(d) ? d : [])).catch(() => {});
   }, [toast]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { api<AuditRow[]>(`/privacy/audit?limit=100&show=${show}`).then(setLog).catch((e) => toast(errMsg(e), true)); }, [show, toast, ret]);
 
   const pendingCount = (people ?? []).filter((p) => !(p.notices.location?.action === 'granted' && p.notices.location.current)).length;
 
@@ -79,12 +83,14 @@ export function PrivacyTools() {
         <DoctorPicker doctors={doctors} onExport={(d) => downloadWithAuth(`/privacy/doctors/${d.id}/export`, `doctor-${d.id}-data.json`).catch((e) => toast(errMsg(e), true))} onErase={setErase} />
       </section>
 
+      {ai && <AiPanel ai={ai} onSaved={load} />}
+
       {ret && <RetentionPanel ret={ret} onSaved={load} />}
 
       <section className="panel pad" style={{ marginTop: 18 }}>
-        <h2>Audit log</h2>
-        <p className="muted" style={{ margin: '6px 0 12px' }}>Changes made by administrators (and by DOSE support when you let them in), data exports and privacy actions. Latest 100.</p>
-        {log && log.length === 0 ? <Empty title="Nothing yet" text="Admin changes will show here." /> : (
+        <div className="row-between"><h2>Audit log</h2><div className="seg" role="tablist" aria-label="Show"><button role="tab" aria-selected={show === 'changes'} className={show === 'changes' ? 'on' : ''} onClick={() => setShow('changes')}>Changes</button><button role="tab" aria-selected={show === 'signins'} className={show === 'signins' ? 'on' : ''} onClick={() => setShow('signins')}>Sign-ins</button></div></div>
+        <p className="muted" style={{ margin: '6px 0 12px' }}>{show === 'changes' ? 'Changes made by administrators (and by DOSE support), data exports and privacy actions. Latest 100.' : 'Who signed in or failed to, and changes to two-step sign-in. Latest 100.'}</p>
+        {log && log.length === 0 ? <Empty title="Nothing yet" text={show === 'changes' ? 'Admin changes will show here.' : 'Sign-ins will show here.'} /> : (
           <div className="table-wrap"><table className="grid"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead>
             <tbody>{(log ?? []).map((a) => (
               <tr key={a.id}><td className="nowrap muted">{when(a.created_at)}</td><td>{a.user_name ?? 'System or support'}</td><td>{a.action}</td>
@@ -112,6 +118,23 @@ function DoctorPicker({ doctors, onExport, onErase }: { doctors: Doctor[]; onExp
   );
 }
 
+function AiPanel({ ai, onSaved }: { ai: Ai; onSaved: () => void }) {
+  const toast = useToast();
+  const [read, setRead] = useState(false);
+  async function save(enabled: boolean) {
+    try { await api('/privacy/ai', { method: 'PUT', json: { enabled, disclosureVersion: ai.disclosure.version } }); toast(enabled ? 'The assistant is on for your company' : 'The assistant is off'); setRead(false); onSaved(); } catch (e) { toast(errMsg(e), true); }
+  }
+  return (
+    <section className="panel pad" style={{ marginTop: 18 }}>
+      <h2>AI assistant <span className={`tag ${ai.enabled ? 'approved' : 'off'}`}>{ai.enabled ? 'On' : 'Off'}</span></h2>
+      <p className="muted" style={{ margin: '6px 0 12px' }}>{ai.disclosure.text}</p>
+      {ai.enabled ? <button className="btn" onClick={() => save(false)}>Turn off</button> : <>
+        <label style={{ display: 'flex', gap: 8, marginBottom: 12 }}><input type="checkbox" checked={read} onChange={(e) => setRead(e.target.checked)} /> <span>I have read this and my company agrees to it</span></label>
+        <button className="btn primary" disabled={!read} onClick={() => save(true)}>Turn on for my company</button></>}
+    </section>
+  );
+}
+
 function RetentionPanel({ ret, onSaved }: { ret: Retention; onSaved: () => void }) {
   const toast = useToast();
   const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(ret).map(([k, r]) => [k, r.days ? String(r.days) : ''])));
@@ -129,7 +152,7 @@ function RetentionPanel({ ret, onSaved }: { ret: Retention; onSaved: () => void 
       <p className="muted" style={{ margin: '6px 0 12px' }}>Leave a box empty to keep everything. Records older than the number of days you set are deleted every night. Invoices, payslips, call reports and stock records are never deleted here, because the law asks you to keep them.</p>
       <div className="row">
         {Object.entries(ret).map(([k, r]) => (
-          <Field key={k} label={`${r.label} (days)`} hint={`At least ${r.min}`}>
+          <Field key={k} label={`${r.label} (days)`} hint={`At least ${r.min}${r.suggested ? `. Suggested ${r.suggested}` : ''}`}>
             <input className="input" inputMode="numeric" value={v[k]} onChange={(e) => setV((s) => ({ ...s, [k]: e.target.value.replace(/\D/g, '') }))} placeholder="Keep all" />
           </Field>))}
       </div>

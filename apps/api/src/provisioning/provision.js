@@ -5,6 +5,7 @@ import { config } from '../config.js';
 import { platform, provisionerConnection } from '../db/platform.js';
 import { applyMigrations } from '../db/migrator.js';
 import { encrypt, randomToken } from '../crypto.js';
+import { RETENTION } from '../lib/retention.js';
 
 const RESERVED_SLUGS = new Set(['admin', 'api', 'www', 'app', 'platform', 'support', 'billing', 'static', 'files', 'login', 'signup', 'cipher', 'test']);
 
@@ -105,10 +106,12 @@ export async function provisionOrganization({ name, slug, adminName, adminUserna
         'INSERT INTO users (username, password_hash, full_name, designation, role, email) VALUES (?, ?, ?, ?, ?, ?)',
         [adminUsername, hash, adminName, 'Administrator', 'admin', adminEmail]
       );
-      await tenant.query('INSERT INTO settings (`key`, value) VALUES (?, ?), (?, ?), (?, ?)', [
+      await tenant.query('INSERT INTO settings (`key`, value) VALUES (?, ?), (?, ?), (?, ?), (?, ?), (?, ?)', [
         'company_name', name,
         'primary_color', '#5B52A3',
         'accent_color', '#E81858',
+        RETENTION.location_pings.key, String(RETENTION.location_pings.suggested),
+        RETENTION.notifications.key, String(RETENTION.notifications.suggested),
       ]);
     } finally {
       await tenant.end();

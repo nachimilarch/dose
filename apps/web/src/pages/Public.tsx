@@ -101,7 +101,7 @@ const FEATURE_GROUPS: { id: string; h2: string; intro: string; img?: { src: stri
       { h: 'Payslips from attendance', plan: 'Payslips add-on', points: ['Salary structures, daily and ex-station allowances, loss of pay, arrears and deductions, professional tax setting.', 'Issued payslips are frozen; each person sees theirs in the app.'] },
     ] },
 ];
-const NOT_YET = ['E-invoice (IRN) and e-way bill generation', 'PF, ESI and TDS calculation in payslips', 'Two-factor sign-in for company admins (coming soon)', 'Import of customers and opening stock'];
+const NOT_YET = ['E-invoice (IRN) and e-way bill generation', 'PF, ESI and TDS calculation in payslips', 'Import of customers and opening stock'];
 
 export function Features() {
   return (

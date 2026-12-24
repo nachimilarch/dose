@@ -141,6 +141,15 @@ test('reminders: nudge only people clocked in with no calls; digest to managers;
 });
 
 test('assistant: grounded request, daily limit, scoped data, failures are clean', async () => {
+  // Off until the company's admin turns it on, after seeing what is sent abroad.
+  assert.equal((await call('/api/ai/status', { token: rep })).body.enabled, false);
+  const off = await post('/api/ai/chat', mgr, { message: 'Who is doing best?' });
+  assert.equal(off.status, 403); assert.equal(off.body.code, 'AI_OFF'); assert.equal(aiCalls.length, 0, 'nothing left the server');
+  const ai = (await call('/api/privacy/ai', { token: admin })).body;
+  assert.equal(ai.enabled, false); assert.match(ai.disclosure.text, /United States/);
+  assert.equal((await call('/api/privacy/ai', { token: mgr })).status, 403);
+  assert.equal((await call('/api/privacy/ai', { token: admin, method: 'PUT', json: { enabled: true } })).status, 409, 'the disclosure must be confirmed');
+  assert.equal((await call('/api/privacy/ai', { token: admin, method: 'PUT', json: { enabled: true, disclosureVersion: ai.disclosure.version } })).status, 200);
   assert.equal((await call('/api/ai/status', { token: rep })).body.enabled, true);
   const r = await post('/api/ai/chat', mgr, { message: 'Who is doing best?' });
   assert.equal(r.status, 200, JSON.stringify(r.body));

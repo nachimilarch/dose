@@ -22,7 +22,7 @@ export const TIERS: Tier[] = [
   { id: 'growth', name: 'Growth', price: 499, fit: 'For 5 or more users', blurb: 'For managers who run the field from data.', cta: 'Start free trial', to: '/signup', popular: true, lead: 'Everything in Starter, plus',
     items: ['RCPA', 'Campaigns', 'Targets and secondary sales', 'Reports and live map', 'Compliance grades', 'Excel and CSV imports', 'AI assistant'] },
   { id: 'enterprise', name: 'Enterprise', price: 799, fit: 'For 50 or more users', blurb: 'For large field forces that want us alongside.', cta: 'Contact us', to: '/contact', lead: 'Everything in Growth, plus', annualOnly: true,
-    items: ['Billing included: GST invoices, stock, collections', 'Payslips included', 'Priority support', 'Annual contract'], soon: ['Two-factor sign-in for admins'] },
+    items: ['Billing included: GST invoices, stock, collections', 'Payslips included', 'Priority support', 'Annual contract'] },
 ];
 const inr = (n: number) => '₹' + n.toLocaleString('en-IN');
 
