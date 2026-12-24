@@ -143,7 +143,7 @@ export function TwoStepRequired() {
   const [codes, setCodes] = useState<string[] | null>(null);
   return (
     <main className="main" style={{ maxWidth: 560, margin: '0 auto', padding: '32px 16px' }}>
-      <DoseLogo title={null} />
+      <DoseLogo tone="onLight" title={null} />
       <section className="panel pad" style={{ marginTop: 18 }}>
         <h1>Set up two-step sign-in</h1>
         <p className="muted" style={{ margin: '6px 0 14px' }}>{me?.company.name} requires this of every admin. It takes about a minute.</p>
