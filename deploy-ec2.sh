@@ -13,6 +13,8 @@ REMOTE=/home/ubuntu/dose
 REPO=https://github.com/nachimilarch/dose.git
 LOCK=/home/ubuntu/.dose-deploy.lock
 SSH=(ssh -i "$KEY" "$HOST")
+# DOSE needs Node 22+. The server's default Node belongs to the other apps, so DOSE uses this one for npm, migrations and pm2.
+NODE_DIR=${DOSE_NODE_DIR:-/opt/node22/bin}
 EXCLUDES=(--exclude=node_modules --exclude=.env --exclude='.env.bak*' --exclude=storage)
 
 # The web build needs ~300 MB; set DOSE_DEPLOY_TMP to a folder on a disk with room.
@@ -31,6 +33,12 @@ if ! "${SSH[@]}" "mkdir $LOCK 2>/dev/null && echo \"$(whoami)@$(hostname) $(date
   exit 1
 fi
 LOCKED=1
+
+NODE_V=$("${SSH[@]}" "$NODE_DIR/node -p process.versions.node" || true)
+PM2_V=$("${SSH[@]}" "pm2 jlist 2>/dev/null | $NODE_DIR/node -e 'let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>console.log(JSON.parse(s.slice(s.indexOf(\"[\"))).find(p=>p.name===\"dose-api\")?.pm2_env.exec_interpreter??\"\"))'" || true)
+if [ "${NODE_V%%.*}" -lt 22 ] 2>/dev/null || [ -z "$NODE_V" ]; then echo "Needs Node 22 or newer at $NODE_DIR on the server (found: ${NODE_V:-none})"; exit 1; fi
+if [ "$PM2_V" != "$NODE_DIR/node" ]; then echo "pm2 runs dose-api with '$PM2_V', not $NODE_DIR/node. See docs/OPERATIONS.md, Node version."; exit 1; fi
+echo "   Node $NODE_V"
 
 echo "== 1/7 Fresh copy of $REF from GitHub"
 git clone -q "$REPO" "$WORK/src"
@@ -65,11 +73,11 @@ echo "   copied apps/web/dist"
 
 echo "== 5/7 Install (if package.json changed) and migrate"
 if [ "$LOCAL_PKG" != "$REMOTE_PKG" ]; then
-  "${SSH[@]}" "cd $REMOTE/apps/api && npm install --omit=dev"
+  "${SSH[@]}" "export PATH=$NODE_DIR:\$PATH; cd $REMOTE/apps/api && npm install --omit=dev"
 else
   echo "   package.json unchanged, skipping npm install"
 fi
-"${SSH[@]}" "cd $REMOTE/apps/api && npm run migrate:platform && npm run migrate:tenants"
+"${SSH[@]}" "export PATH=$NODE_DIR:\$PATH; cd $REMOTE/apps/api && npm run migrate:platform && npm run migrate:tenants"
 
 echo "== 6/7 Restart dose-api and health check"
 "${SSH[@]}" 'pm2 restart dose-api && for i in $(seq 1 15); do curl -sf localhost:8100/api/health && echo && exit 0; sleep 2; done; echo "HEALTH CHECK FAILED"; exit 1'

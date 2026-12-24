@@ -2,6 +2,7 @@ import mysql from 'mysql2/promise';
 import { config } from '../config.js';
 import { platform } from './platform.js';
 import { decrypt } from '../crypto.js';
+import { dbServer } from './server.js';
 
 // orgId -> { pool, org, loadedAt, lastUsed }
 const cache = new Map();
@@ -17,8 +18,7 @@ async function loadOrg(orgId) {
 
 export function buildTenantPool(org) {
   return mysql.createPool({
-    host: config.PLATFORM_DB_HOST,
-    port: config.PLATFORM_DB_PORT,
+    ...dbServer,
     user: org.db_user,
     password: decrypt(org.db_pass_enc),
     database: org.db_name,

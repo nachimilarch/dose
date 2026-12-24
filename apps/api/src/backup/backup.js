@@ -14,6 +14,7 @@ import { platform } from '../db/platform.js';
 import { invalidateTenant } from '../db/tenants.js';
 import { unsealRow } from '../lib/sealed.js';
 import { offsiteEnabled, uploadOffsite } from './offsite.js';
+import { dbServer } from '../db/server.js';
 
 /**
  * Per-company backup = one archive holding that company's rows (JSON lines, one file per table),
@@ -31,8 +32,7 @@ export const backupDir = () => path.resolve(config.BACKUP_DIR);
 
 function dbConnection(database) {
   return mysql.createConnection({
-    host: config.PLATFORM_DB_HOST,
-    port: config.PLATFORM_DB_PORT,
+    ...dbServer,
     user: config.PROVISIONER_USER,
     password: config.PROVISIONER_PASSWORD,
     database,
