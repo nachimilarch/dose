@@ -43,12 +43,13 @@ import appDownload from './routes/appDownload.js';
 import billing, { razorpayWebhook } from './routes/billing.js';
 import { serveWeb } from './web.js';
 import { databaseUp } from './ops/checks.js';
+import { TRUSTED_PROXIES } from './lib/proxies.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export function createApp() {
   const app = express();
-  app.set('trust proxy', 1);
+  app.set('trust proxy', TRUSTED_PROXIES);
   app.use(
     helmet({
       crossOriginResourcePolicy: { policy: 'cross-origin' },

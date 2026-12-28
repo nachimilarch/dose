@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Made-up key used only by the automatic tests"
+paths = ['^apps/api/test/setup\.js$']

@@ -3,6 +3,7 @@ import { config } from '../config.js';
 import { getTenant } from '../db/tenants.js';
 import { platform } from '../db/platform.js';
 import { audit, requestLabel } from '../lib/audit.js';
+import { isRevoked } from '../auth/sessions.js';
 
 export const signToken = (user, orgId) =>
   jwt.sign({ sub: user.id, org: orgId, role: user.role }, config.JWT_SECRET, { expiresIn: config.JWT_TTL, algorithm: 'HS256' });
@@ -18,6 +19,7 @@ export async function requireAuth(req, res, next) {
     } catch {
       return res.status(401).json({ error: 'Invalid or expired session' });
     }
+    if (await isRevoked(token)) return res.status(401).json({ error: 'You signed out. Please sign in again.' });
     const tenant = await getTenant(payload.org);
     if (!tenant) return res.status(401).json({ error: 'Company account is not available' });
     const [rows] = await tenant.db.query(`SELECT id, username, full_name, role, status, password_changed_at, (totp_enabled_at IS NOT NULL) AS has2fa,

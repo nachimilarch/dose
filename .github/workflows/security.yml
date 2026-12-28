@@ -1,0 +1,43 @@
+name: Security
+on:
+  push: { branches: [main] }
+  pull_request:
+  schedule: [{ cron: '0 4 * * 1' }]
+permissions: { contents: read }
+
+jobs:
+  # Bugs that lead to break-ins (injection, unsafe redirects and so on). Free while the repository is public.
+  code:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: { contents: read, security-events: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with: { languages: javascript-typescript, queries: security-extended }
+      - uses: github/codeql-action/analyze@v3
+
+  # Passwords and keys committed by mistake, in the whole history.
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.24.3 git /repo --redact --no-banner
+
+  # The list of every package DOSE is built from (SBOM), which the CERT-In audit guidelines ask for. Download it from the run.
+  sbom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: |
+          for a in api web; do
+            (cd apps/$a && npm sbom --package-lock-only --omit=dev --sbom-format=cyclonedx > "$GITHUB_WORKSPACE/dose-$a.cdx.json")
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: sbom, path: '*.cdx.json', retention-days: 90 }

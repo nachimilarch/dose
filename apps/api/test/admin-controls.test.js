@@ -61,8 +61,9 @@ test('admin manages call plans and tour plans for anyone; others cannot', async 
 
 const person = async (userId) => (await call('/api/users', t.admin)).body.find((u) => u.id === userId);
 const base = (over = {}) => ({ fullName: 'Edit Person', role: 'L1', ...over });
-const newUser = async (username, over = {}) => (await call('/api/users', t.admin, 'POST', { username, password: 'password-12345', fullName: `${username} person`, role: 'L1', ...over })).body.id ?? assert.fail(`could not create ${username}`);
-const newUserAs = async (token, username, over = {}) => (await call('/api/users', token, 'POST', { username, password: 'password-12345', fullName: `${username} person`, role: 'L1', ...over })).body.id ?? assert.fail(`could not create ${username}`);
+const made = (username, r) => r.body.id ?? assert.fail(`could not create ${username}: ${r.status} ${r.body.error}`);
+const newUser = async (username, over = {}) => made(username, await call('/api/users', t.admin, 'POST', { username, password: 'password-12345', fullName: `${username} person`, role: 'L1', ...over }));
+const newUserAs = async (token, username, over = {}) => made(username, await call('/api/users', token, 'POST', { username, password: 'password-12345', fullName: `${username} person`, role: 'L1', ...over }));
 const signIn = (username, password) => call('/api/auth/login', null, 'POST', { company: 'admin-ctl-co', username, password });
 const directory = async (username) => (await k.platform.query('SELECT d.email, d.phone, d.email_verified_at FROM user_directory d JOIN organizations o ON o.id = d.org_id WHERE o.slug = ? AND d.username = ?', ['admin-ctl-co', username]))[0][0];
 
@@ -136,6 +137,9 @@ test('an admin cannot demote themselves or reset their own password here, and on
   assert.equal(both.filter((r) => r.status === 200).length, 1);
   const [[{ n }]] = await (await k.tenantDb()).query("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active'");
   assert.equal(n, 1);
+  // Either may have won. The tests below work as the first admin, so put that right.
+  const db = await k.tenantDb();
+  await db.query("UPDATE users SET role = IF(id = ?, 'admin', 'L1') WHERE id IN (?, ?)", [me, me, second]);
 });
 
 // ---- removing someone who has history ----

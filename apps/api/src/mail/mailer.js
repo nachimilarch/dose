@@ -4,28 +4,36 @@ import { config } from '../config.js';
 /** Messages captured instead of sent (tests, and development without SMTP). */
 export const outbox = [];
 
+/** Settings for a mail server. Without TLS from the start (port 587) it must switch to TLS before the password is sent; only this machine is exempt. */
+export const smtpOptions = ({ host, port, secure, user, pass }) => ({
+  host, port, secure,
+  requireTLS: !secure && !['127.0.0.1', '::1', 'localhost'].includes(host),
+  auth: user ? { user, pass } : undefined,
+  connectionTimeout: 15_000, greetingTimeout: 15_000, socketTimeout: 30_000,
+});
+
 let transport;
 const getTransport = () =>
-  (transport ??= nodemailer.createTransport({
-    host: config.SMTP_HOST,
-    port: config.SMTP_PORT,
-    secure: config.SMTP_SECURE,
-    auth: config.SMTP_USER ? { user: config.SMTP_USER, pass: config.SMTP_PASS } : undefined,
-  }));
+  (transport ??= nodemailer.createTransport(smtpOptions({ host: config.SMTP_HOST, port: config.SMTP_PORT, secure: config.SMTP_SECURE, user: config.SMTP_USER, pass: config.SMTP_PASS })));
+
+/** Logs are kept for months: they get enough to trace a message, not the person's whole address. */
+const masked = (to) => String(to).replace(/^(.).*(@.*)$/, '$1***$2');
 
 /** Sends an email. Never throws: a mail problem must not break signup or reset; it is logged instead. Returns true if handed off. */
 export async function sendMail({ to, subject, text, html }) {
   if (!config.SMTP_HOST) {
     outbox.push({ to, subject, text, html, at: Date.now() });
     if (outbox.length > 200) outbox.shift();
-    if (config.NODE_ENV !== 'test') console.warn(`[mail] SMTP not configured, not sent. To: ${to} | ${subject}\n${text}`);
+    // The text can hold a working reset link, so only a developer's own machine prints it.
+    if (config.NODE_ENV === 'production') console.warn(`[mail] SMTP not configured, not sent. To: ${masked(to)} | ${subject}`);
+    else if (config.NODE_ENV !== 'test') console.warn(`[mail] SMTP not configured, not sent. To: ${to} | ${subject}\n${text}`);
     return false;
   }
   try {
     await getTransport().sendMail({ from: config.MAIL_FROM, to, subject, text, html });
     return true;
   } catch (e) {
-    console.error(`[mail] failed to send "${subject}" to ${to}: ${e.message}`);
+    console.error(`[mail] failed to send "${subject}" to ${masked(to)}: ${e.message}`);
     return false;
   }
 }

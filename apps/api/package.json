@@ -14,6 +14,9 @@
     "test": "node --test --test-concurrency=1 test/*.test.js",
     "backup": "node scripts/backup-tenants.js",
     "restore": "node scripts/restore-tenant.js",
+    "setup-email": "node scripts/setup-email.js",
+    "restore-drill": "node scripts/restore-drill.js",
+    "evidence": "node scripts/evidence.js",
     "create-platform-admin": "node scripts/create-platform-admin.js"
   },
   "dependencies": {

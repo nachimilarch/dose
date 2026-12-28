@@ -13,6 +13,8 @@ import { sendVerification } from './account.js';
 import { passwordProblem } from '../lib/passwordPolicy.js';
 import { LEGAL_VERSIONS } from '../lib/legal.js';
 import { spendCode } from '../auth/twoFactor.js';
+import { revokeToken } from '../auth/sessions.js';
+import jwt from 'jsonwebtoken';
 
 const router = Router();
 
@@ -117,6 +119,19 @@ router.post('/auth/login', limiter(60), accountLimiter, async (req, res) => {
     user: { id: user.id, username: user.username, fullName: user.full_name, role: user.role },
     company: { id: org.id, slug: company },
   });
+});
+
+// Ends this session on the server. Always answers the same, also for a token that is already dead.
+router.post('/auth/logout', async (req, res) => {
+  const token = (req.headers.authorization || '').replace(/^Bearer /, '');
+  let p = null;
+  try { p = jwt.verify(token, config.JWT_SECRET, { algorithms: ['HS256'] }); } catch { /* expired or not ours: nothing to end */ }
+  if (p?.org) {
+    await revokeToken(token, p.exp);
+    const tenant = await getTenant(p.org);
+    if (tenant) logSignIn(tenant.db, p.sub, 'auth.logout', req, p.imp ? { operator: p.imp } : {});
+  }
+  res.json({ ok: true });
 });
 
 router.get('/auth/me', requireAuth, async (req, res) => {
