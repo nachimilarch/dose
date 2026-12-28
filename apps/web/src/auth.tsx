@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react';
-import { api, tokenStore, setUnauthorizedHandler } from './api';
+import { api, endSession, tokenStore, setUnauthorizedHandler } from './api';
 import { applyBrand, DEFAULT_BRAND, type Brand } from './brand';
 import { clearSlideCache } from './offline';
 
@@ -27,7 +27,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(() => !!tokenStore.get());
 
   const signOut = useCallback(() => {
-    tokenStore.clear();
+    endSession();
     clearSlideCache();
     setMe(null);
     setBrand(DEFAULT_BRAND);

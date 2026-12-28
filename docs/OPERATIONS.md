@@ -18,8 +18,10 @@ Without this, every backup is on the same disk as the database.
 
 Files are encrypted before they leave the server. The nightly job opens each new backup and compares it with what was saved, then copies it.
 
-## 2. Alerts (once)
-- `.env`: `ALERT_EMAIL=<who gets woken up>`. SMTP must work (`SMTP_HOST` and the rest).
+## 2. Email and alerts (once)
+- Email, from a terminal on the server. It asks for the mailbox password without showing it, signs in, sends you a test, then saves:
+  `node scripts/setup-email.js --host <mail server> --port 465 --user <mailbox> --test <your address> --alert <who gets woken up>`, then `pm2 restart dose-api`.
+- `--alert` above sets `ALERT_EMAIL`. The health check below also reminds that person of incident deadlines.
 - An outside monitor (any uptime service) on `https://<host>/api/health`, every 5 minutes. It answers 503 when the database is down.
   The server cannot report its own death, so this one is not optional.
 
@@ -39,15 +41,21 @@ Add the event `refund.processed` to the existing webhook. A refund then gets its
 ## 5. Every quarter
 | Check | How | Keep |
 |---|---|---|
-| Restore drill | `node scripts/verify-backups.js --offsite`, then restore one test company on a spare machine with `scripts/restore-tenant.js` and sign in to it | The output, the date and how long it took |
-| Who has access | Operators in the console, SSH keys on the server, AWS and GitHub users. Remove whoever no longer needs it | The list, signed off |
+| Restore drill | `node scripts/restore-drill.js --offsite`: loads each newest backup into a spare database, compares it and drops it | Kept with the backup, and in the evidence pack |
+| Evidence pack | `node scripts/evidence.js`: access list, backups, drills, retention, incidents, operator activity | The folder, with your signature on `summary.md` |
+| Server | `sudo bash scripts/server-check.sh`: clock, SSH, updates, log keeping, open ports, TLS | The output, with nothing marked FIX |
+| Who has access | `access.csv` in the evidence pack, plus SSH keys, AWS, Cloudflare, GitHub and Titan users. Remove whoever no longer needs it | The list, signed off |
+| Package list (SBOM) | Download it from the newest "Security" run on GitHub | With each release |
 | Packages | The weekly CI run, or `npm audit` in both apps | Fix high ones within 30 days, critical within 7 |
 
 ## 6. If something goes wrong
+0. **Record it** in the operator console, Incidents. It works out every deadline below and the alerts remind you. Once a year, do a practice run.
 1. **Contain:** suspend the company in the console, or stop the API. Do not delete anything: copy logs and take a snapshot first.
 2. **CERT-In: within 6 hours** of noticing a reportable incident (a break-in, data leak, ransomware and so on), using the form on cert-in.org.in.
 3. **Affected customers without undue delay.** They have their own duty to tell the Data Protection Board and their people.
 4. Write down what happened, when it was noticed, what was reached and what changed afterwards.
+
+The Data Protection Board gets full details **within 72 hours** when personal data Milarch is responsible for was reached (DPDP Rules 2025).
 
 Logs: CERT-In asks for 180 days of system logs kept in India. Set nginx, pm2 and system log rotation to at least 180 days.
 DOSE's own sign-in and change log is kept unless a company sets a shorter time (one year at least).

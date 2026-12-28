@@ -2,8 +2,8 @@
 // the app then asks each person to acknowledge the new notice, and new sign-ups record the version they accepted.
 export const LEGAL_VERSIONS = {
   terms: '2026-12-24',
-  privacy: '2026-12-24',
-  dpa: '2026-12-24',
+  privacy: '2026-12-28',
+  dpa: '2026-12-28',
 };
 
 // In-app notices a person acknowledges. 'location' is shown before GPS attendance and geofenced calls are used.

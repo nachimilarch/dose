@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type KeyboardEvent } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { IoAttach, IoSend, IoCheckmarkCircle, IoWarningOutline, IoDownloadOutline, IoLogOutOutline } from 'react-icons/io5';
-import { api, ApiError, tokenStore } from '../api';
+import { api, ApiError, endSession } from '../api';
 import { useAuth } from '../auth';
 import { CompanyMark, errMsg } from '../components/ui';
 import { DoseLogo, PoweredBy } from '../components/DoseLogo';
@@ -573,7 +573,7 @@ export function Onboard() {
         <ol className="ob-steps" aria-label="Setup progress">
           {MILESTONES.map((m, i) => <li key={m.id} className={i < at ? 'done' : i === at ? 'on' : ''}>{m.label}</li>)}
         </ol>
-        {me ? <button className="btn quiet" onClick={() => { tokenStore.clear(); window.location.assign('/login'); }}><IoLogOutOutline /> <span className="hide-sm">Sign out</span></button>
+        {me ? <button className="btn quiet" onClick={() => { endSession(); window.location.assign('/login'); }}><IoLogOutOutline /> <span className="hide-sm">Sign out</span></button>
           : <Link className="btn quiet" to="/login">Sign in</Link>}
       </header>
       <main className="ob-scroll">

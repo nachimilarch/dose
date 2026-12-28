@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { boot, today } from './kit.js';
 
 const month = today.slice(0, 7);
-const day = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+const from = (start, n) => new Date(start + n * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+// The days used here must share one month, so in a month's last days they start with the next month instead.
+const soon = [0, 1, 2, 3, 4, 5, 6, 7].map((n) => Date.now() + n * 86400000).find((s) => from(s, 1).slice(0, 7) === from(s, 6).slice(0, 7));
+const day = (n) => from(soon, n);
 let k, call, t, id;
 before(async () => { k = await boot('tour-co'); ({ call, t, id } = k); });
 after(() => k.stop());

@@ -137,7 +137,7 @@ Go-live checklist:
 5. Test everything in Razorpay **test mode** first. Not yet verified against real Razorpay.
 
 ## Email
-Set `SMTP_HOST` (+ `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`), `MAIL_FROM` and `APP_URL` (the public address used in links). Without `SMTP_HOST`, emails are not sent: the link is printed in the server log.
+Set `SMTP_HOST` (+ `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`), `MAIL_FROM` and `APP_URL` (the public address used in links). Without `SMTP_HOST`, emails are not sent: in development they are written to `dev-mail.txt` in the storage folder, and in production only the kind of message is logged.
 
 ## Backups and the operator console
 - `npm run create-platform-admin -- <email>` (in `apps/api`) creates the superadmin (operator) login or sets a new password; it asks

@@ -97,6 +97,7 @@ function Layout({ onOut }: { onOut: () => void }) {
         <NavLink to="/platform/pricing">Pricing</NavLink>
         <NavLink to="/platform/audit">Activity log</NavLink>
         <NavLink to="/platform/operators">Operators</NavLink>
+        <NavLink to="/platform/incidents">Incidents</NavLink>
       </nav>
       <div className="who"><button className="btn quiet" onClick={onOut}>Sign out</button></div>
     </aside><main className="main"><Outlet /></main></div>
@@ -563,14 +564,100 @@ function Activity() {
   );
 }
 
+type Duty = { key: 'certin' | 'customers' | 'board'; label: string; hours: number; state: 'pending' | 'done' | 'not_needed'; at: number | null; dueAt: number };
+type Incident = { id: number; title: string; severity: string; whatHappened: string; affected: string | null; reference: string | null; rootCause: string | null; actions: string | null; createdBy: string; noticedAt: number; containedAt: number | null; closedAt: number | null; duties: Duty[] };
+const at = (ms: number) => new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const istInput = (ms: number) => new Date(ms + 330 * 60_000).toISOString().slice(0, 16);
+const SEVERITY = ['low', 'medium', 'high', 'critical'];
+
+function DutyTag({ d }: { d: Duty }) {
+  if (d.state === 'done') return <span className="tag">{d.label}: told {d.at ? at(d.at) : ''}</span>;
+  if (d.state === 'not_needed') return <span className="muted">{d.label}: not needed</span>;
+  const late = d.dueAt < Date.now();
+  return <span className={late ? 'tag off' : ''}>{d.label}: {late ? 'overdue since' : 'by'} {at(d.dueAt)}</span>;
+}
+
+function Incidents() {
+  const toast = useToast();
+  const [rows, setRows] = useState<Incident[] | null>(null);
+  const [open, setOpen] = useState<Incident | 'new' | null>(null);
+  const load = useCallback(() => { papi<Incident[]>('/incidents').then(setRows).catch((e) => toast(errMsg(e), true)); }, [toast]);
+  useEffect(() => { load(); }, [load]);
+  return (
+    <>
+      <div className="page-head"><div><h1>Incidents</h1><p className="muted">Every break-in, data leak or serious failure, with who must be told and by when. The times count from when it was noticed. Alerts remind you before a time runs out.</p></div>
+        <button className="btn primary" onClick={() => setOpen('new')}>Record an incident</button></div>
+      <section className="panel"><div className="table-wrap"><table className="grid"><thead><tr><th>Incident</th><th>Noticed</th><th>Who to tell</th><th>Status</th><th /></tr></thead>
+        <tbody>{(rows ?? []).map((r) => <tr key={r.id}><td><strong>#{r.id} {r.title}</strong><div className="muted">{r.severity}</div></td><td style={{ whiteSpace: 'nowrap' }}>{at(r.noticedAt)}</td>
+          <td>{r.duties.map((d) => <div key={d.key}><DutyTag d={d} /></div>)}</td><td>{r.closedAt ? `Closed ${at(r.closedAt)}` : r.containedAt ? 'Contained' : <span className="tag off">open</span>}</td>
+          <td className="r"><button className="btn quiet" onClick={() => setOpen(r)}>Open</button></td></tr>)}
+          {rows && !rows.length && <tr><td colSpan={5} className="muted">No incidents recorded. For a practice run, record one with “Practice” in the title.</td></tr>}</tbody></table></div></section>
+      {open && <IncidentForm incident={open === 'new' ? null : open} onClose={() => setOpen(null)} onSaved={() => { setOpen(null); load(); }} />}
+    </>
+  );
+}
+
+function IncidentForm({ incident: i, onClose, onSaved }: { incident: Incident | null; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [f, setF] = useState({ title: i?.title ?? '', severity: i?.severity ?? 'medium', noticedAt: istInput(i?.noticedAt ?? Date.now()), whatHappened: i?.whatHappened ?? '', affected: i?.affected ?? '',
+    reference: i?.reference ?? '', rootCause: i?.rootCause ?? '', actions: i?.actions ?? '', contained: !!i?.containedAt, closed: !!i?.closedAt });
+  const [duties, setDuties] = useState<Record<string, string>>(Object.fromEntries((i?.duties ?? []).map((d) => [d.key, d.state])));
+  const set = (k: string, v: unknown) => setF({ ...f, [k]: v });
+  async function save(e: FormEvent) {
+    e.preventDefault(); setBusy(true);
+    const { reference, rootCause, actions, contained, closed, ...base } = f;
+    const json = { ...base, noticedAt: `${f.noticedAt}:00+05:30`, ...(i && { reference, rootCause, actions, contained, closed, ...duties }) };
+    try { await papi(i ? `/incidents/${i.id}` : '/incidents', { method: i ? 'PUT' : 'POST', json }); toast('Saved'); onSaved(); } catch (x) { toast(errMsg(x), true); } finally { setBusy(false); }
+  }
+  return (
+    <Modal title={i ? `Incident #${i.id}` : 'Record an incident'} onClose={onClose}>
+      <form onSubmit={save}>
+        <Field label="Title"><input className="input" value={f.title} onChange={(e) => set('title', e.target.value)} required maxLength={200} /></Field>
+        <Field label="Severity"><select className="input" value={f.severity} onChange={(e) => set('severity', e.target.value)}>{SEVERITY.map((s) => <option key={s}>{s}</option>)}</select></Field>
+        <Field label="Noticed at (India time)"><input className="input" type="datetime-local" value={f.noticedAt} onChange={(e) => set('noticedAt', e.target.value)} required /></Field>
+        <Field label="What happened"><textarea className="input" rows={3} value={f.whatHappened} onChange={(e) => set('whatHappened', e.target.value)} required /></Field>
+        <Field label="Who and what was affected"><textarea className="input" rows={2} value={f.affected} onChange={(e) => set('affected', e.target.value)} placeholder="Companies, how many people, which kinds of data" /></Field>
+        {i && <>
+          {i.duties.map((d) => <Field key={d.key} label={`Tell ${d.label} (${d.hours} hours, by ${at(d.dueAt)})`}><select className="input" value={duties[d.key]} onChange={(e) => setDuties({ ...duties, [d.key]: e.target.value })}>
+            <option value="pending">Not told yet</option><option value="done">Told</option><option value="not_needed">Not needed</option></select></Field>)}
+          <Field label="Reference numbers"><input className="input" value={f.reference} onChange={(e) => set('reference', e.target.value)} maxLength={200} /></Field>
+          <Field label="Cause"><textarea className="input" rows={2} value={f.rootCause} onChange={(e) => set('rootCause', e.target.value)} /></Field>
+          <Field label="What was changed so it cannot happen again"><textarea className="input" rows={2} value={f.actions} onChange={(e) => set('actions', e.target.value)} /></Field>
+          <label className="check-line"><input type="checkbox" checked={f.contained} onChange={(e) => set('contained', e.target.checked)} /> Contained: it cannot get worse</label>
+          <label className="check-line"><input type="checkbox" checked={f.closed} onChange={(e) => set('closed', e.target.checked)} /> Closed</label>
+        </>}
+        <p className="muted" style={{ fontSize: 13 }}>Saving records it here only. DOSE does not send anything to CERT-In, customers or the Board.</p>
+        <button className="btn primary" disabled={busy}>Save</button>
+      </form>
+    </Modal>
+  );
+}
+
+const IDLE_MINUTES = 30; // the console reaches every company, so an unattended screen signs itself out
+
 export function PlatformApp() {
   const [authed, setAuthed] = useState(!!store.get());
   const nav = useNavigate();
   useEffect(() => { const f = () => setAuthed(false); window.addEventListener('platform-signout', f); return () => window.removeEventListener('platform-signout', f); }, []);
+  const signOut = useCallback(() => {
+    const t = store.get();
+    if (t) void fetch('/api/platform/logout', { method: 'POST', headers: { Authorization: `Bearer ${t}` }, keepalive: true }).catch(() => {});
+    store.clear(); setAuthed(false);
+  }, []);
+  useEffect(() => {
+    if (!authed) return;
+    let last = Date.now();
+    const seen = () => { last = Date.now(); };
+    const t = setInterval(() => { if (Date.now() - last > IDLE_MINUTES * 60_000) signOut(); }, 15_000);
+    const on = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
+    on.forEach((e) => window.addEventListener(e, seen, { passive: true }));
+    return () => { clearInterval(t); on.forEach((e) => window.removeEventListener(e, seen)); };
+  }, [authed, signOut]);
   if (!authed) return <Login onIn={() => { setAuthed(true); nav('/platform'); }} />;
   return (
     <Routes>
-      <Route element={<Layout onOut={() => { store.clear(); setAuthed(false); }} />}>
+      <Route element={<Layout onOut={signOut} />}>
         <Route index element={<Dashboard />} />
         <Route path="companies" element={<Companies />} />
         <Route path="users" element={<UserSearch />} />
@@ -579,6 +666,7 @@ export function PlatformApp() {
         <Route path="orgs/:id" element={<CompanyPage />} />
         <Route path="pricing" element={<Pricing />} />
         <Route path="audit" element={<Activity />} />
+        <Route path="incidents" element={<Incidents />} />
       </Route>
     </Routes>
   );

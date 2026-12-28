@@ -74,7 +74,7 @@ const schema = z.object({
   AI_MODEL: z.string().default('claude-sonnet-5-5'),
   AI_DAILY_LIMIT: z.coerce.number().int().min(1).default(40), // requests per person per day
 
-  // ---- Email (optional: without SMTP_HOST, emails are only logged, never sent) ----
+  // ---- Email (optional: without SMTP_HOST, emails are never sent) ----
   APP_URL: z.string().default('http://localhost:8100'), // public address used in email links
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().default(587),

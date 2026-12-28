@@ -22,6 +22,13 @@ export function clearReadCache() {
 const remember = (path: string, data: unknown) => { try { localStorage.setItem(CACHE_PREFIX + path, JSON.stringify(data)); } catch { /* full or unavailable */ } };
 const recall = (path: string) => { try { const v = localStorage.getItem(CACHE_PREFIX + path); return v ? JSON.parse(v) : undefined; } catch { return undefined; } };
 
+/** Ends the session on the server as well, so the token is useless if someone copied it. Works offline too: the copy here is always removed. */
+export function endSession() {
+  const token = tokenStore.get();
+  if (token) void fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, keepalive: true }).catch(() => {});
+  tokenStore.clear();
+}
+
 let onUnauthorized: () => void = () => {};
 export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn; };
 

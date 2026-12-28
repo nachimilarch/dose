@@ -15,6 +15,7 @@ import { invalidateTenant } from '../db/tenants.js';
 import { unsealRow } from '../lib/sealed.js';
 import { offsiteEnabled, uploadOffsite } from './offsite.js';
 import { dbServer } from '../db/server.js';
+import { applyMigrations } from '../db/migrator.js';
 
 /**
  * Per-company backup = one archive holding that company's rows (JSON lines, one file per table),
@@ -273,33 +274,80 @@ export async function restoreBackup(orgId, file, { createdBy = null, safety = tr
   }
 }
 
+/** Replaces every row in the database `conn` is connected to with the rows in `stage`. */
+async function loadRows(conn, dbName, stage) {
+  await conn.query('SET FOREIGN_KEY_CHECKS = 0');
+  const [tables] = await conn.query("SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'", [dbName]);
+  for (const { t } of tables) if (t !== '_migrations') await conn.query(`TRUNCATE TABLE ${q(t)}`);
+  for (const { t } of tables) {
+    const f = path.join(stage, 'data', `${t}.ndjson`);
+    if (t === '_migrations' || !fs.existsSync(f)) continue;
+    const [cols] = await conn.query(`SHOW COLUMNS FROM ${q(t)}`);
+    const known = new Set(cols.map((c) => c.Field));
+    let batch = [], columns = null;
+    const flush = async () => {
+      if (!batch.length) return;
+      await conn.query(`INSERT INTO ${q(t)} (${columns.map(q).join(',')}) VALUES ?`, [batch]);
+      batch = [];
+    };
+    for await (const line of readline.createInterface({ input: fs.createReadStream(f), crlfDelay: Infinity })) {
+      if (!line) continue;
+      const row = JSON.parse(line);
+      columns ??= Object.keys(row).filter((c) => known.has(c)); // columns added since the backup keep their defaults
+      batch.push(columns.map((c) => decodeValue(row[c])));
+      if (batch.length >= 500) await flush();
+    }
+    await flush();
+  }
+  await conn.query('SET FOREIGN_KEY_CHECKS = 1');
+}
+
+/**
+ * Restore drill: loads a backup into a spare database made for it, compares every table with the backup's own counts, and drops the
+ * spare database again. The company's live data is never touched.
+ */
+export async function drillBackup(id, file) {
+  const started = Date.now();
+  const stage = await fsp.mkdtemp(path.join(os.tmpdir(), 'cipher-dr-'));
+  const name = `cipher_t_drill_${crypto.randomBytes(4).toString('hex')}`;
+  let admin, conn, result;
+  try {
+    await extractArchive(file, stage);
+    const m = await readManifest(stage);
+    admin = await dbConnection();
+    await admin.query(`CREATE DATABASE ${q(name)} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
+    conn = await dbConnection(name);
+    await applyMigrations(conn, 'tenant');
+    await loadRows(conn, name, stage);
+    let rows = 0;
+    for (const [t, want] of Object.entries(m.tables)) {
+      const [[{ n }]] = await conn.query(`SELECT COUNT(*) AS n FROM ${q(t)}`);
+      if (Number(n) !== want) throw new Error(`Table ${t} has ${n} rows after the restore, expected ${want}`);
+      rows += want;
+    }
+    // Rows whose parent is missing would show a backup that loads but does not work.
+    const [fks] = await conn.query(`SELECT table_name AS t, column_name AS c, referenced_table_name AS rt, referenced_column_name AS rc FROM information_schema.key_column_usage WHERE table_schema = ? AND referenced_table_name IS NOT NULL`, [name]);
+    for (const k of fks) {
+      const [[{ n }]] = await conn.query(`SELECT COUNT(*) AS n FROM ${q(k.t)} a LEFT JOIN ${q(k.rt)} b ON a.${q(k.c)} = b.${q(k.rc)} WHERE a.${q(k.c)} IS NOT NULL AND b.${q(k.rc)} IS NULL`);
+      if (Number(n)) throw new Error(`${n} rows in ${k.t} point to a missing ${k.rt}`);
+    }
+    result = { tables: Object.keys(m.tables).length, rows, files: m.files, takenAt: m.createdAt, seconds: Math.round((Date.now() - started) / 100) / 10 };
+    await platform.query('UPDATE backups SET drilled_at = NOW(), drill_result = ? WHERE id = ?', [`ok: ${rows} rows in ${result.tables} tables, ${result.seconds} s`, id]);
+    return result;
+  } catch (e) {
+    await platform.query('UPDATE backups SET drilled_at = NOW(), drill_result = ? WHERE id = ?', [`failed: ${e.message}`.slice(0, 500), id]);
+    throw e;
+  } finally {
+    await conn?.end();
+    if (admin) { await admin.query(`DROP DATABASE IF EXISTS ${q(name)}`); await admin.end(); }
+    await fsp.rm(stage, { recursive: true, force: true });
+  }
+}
+
 async function loadInto(org, stage, manifest) {
   const conn = await dbConnection(org.db_name);
   try {
-    await conn.query('SET FOREIGN_KEY_CHECKS = 0');
-    const [tables] = await conn.query("SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ? AND table_type = 'BASE TABLE'", [org.db_name]);
-    for (const { t } of tables) if (t !== '_migrations') await conn.query(`TRUNCATE TABLE ${q(t)}`);
-    for (const { t } of tables) {
-      const f = path.join(stage, 'data', `${t}.ndjson`);
-      if (t === '_migrations' || !fs.existsSync(f)) continue;
-      const [cols] = await conn.query(`SHOW COLUMNS FROM ${q(t)}`);
-      const known = new Set(cols.map((c) => c.Field));
-      let batch = [], columns = null;
-      const flush = async () => {
-        if (!batch.length) return;
-        await conn.query(`INSERT INTO ${q(t)} (${columns.map(q).join(',')}) VALUES ?`, [batch]);
-        batch = [];
-      };
-      for await (const line of readline.createInterface({ input: fs.createReadStream(f), crlfDelay: Infinity })) {
-        if (!line) continue;
-        const row = JSON.parse(line);
-        columns ??= Object.keys(row).filter((c) => known.has(c)); // columns added since the backup keep their defaults
-        batch.push(columns.map((c) => decodeValue(row[c])));
-        if (batch.length >= 500) await flush();
-      }
-      await flush();
-    }
-    await conn.query('SET FOREIGN_KEY_CHECKS = 1');
+    await loadRows(conn, org.db_name, stage);
     await syncDirectory(org, conn);
   } finally {
     await conn.end();

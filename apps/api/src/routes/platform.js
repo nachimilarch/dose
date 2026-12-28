@@ -18,6 +18,8 @@ import { getTenant } from '../db/tenants.js';
 import { encrypt, decrypt } from '../crypto.js';
 import { verify, newSecret, otpauthUri } from '../auth/totp.js';
 import crypto from 'node:crypto';
+import { revokeToken, isRevoked } from '../auth/sessions.js';
+import incidents from './incidents.js';
 
 /** The operator console API (/api/platform/*). Separate login, separate token audience: a company token never works here and vice versa. */
 const router = Router();
@@ -40,11 +42,13 @@ async function requirePlatformAdmin(req, res, next) {
   let p;
   try { p = jwt.verify(token, config.JWT_SECRET, { audience: 'platform', algorithms: ['HS256'] }); } catch { return res.status(401).json({ error: 'Invalid or expired session' }); }
   try {
+    if (await isRevoked(token)) return res.status(401).json({ error: 'You signed out. Please sign in again.' });
     const a = await loadAdmin(p.adm);
     if (!a || a.disabled_at) return res.status(401).json({ error: 'This operator login is not active' });
     if (a.password_changed_at && p.iat < Number(a.password_changed_at)) return res.status(401).json({ error: 'Your password was changed. Please sign in again.' });
     if (REQUIRE_2FA() && !a.totp_enabled_at) return res.status(401).json({ error: 'Set up two-factor sign-in first' });
     req.admin = { id: a.id, email: a.email, twoFactor: !!a.totp_enabled_at };
+    req.session = { token, exp: p.exp };
     next();
   } catch (e) { next(e); }
 }
@@ -57,7 +61,7 @@ async function requireEnrollOrAdmin(req, res, next) {
   for (const audience of ['platform-enroll', 'platform']) {
     try { p = jwt.verify(token, config.JWT_SECRET, { audience, algorithms: ['HS256'] }); break; } catch { /* try the next */ }
   }
-  if (!p) return res.status(401).json({ error: 'Invalid or expired session' });
+  if (!p || (await isRevoked(token))) return res.status(401).json({ error: 'Invalid or expired session' });
   const a = await loadAdmin(p.adm);
   if (!a || a.disabled_at) return res.status(401).json({ error: 'This operator login is not active' });
   if (a.password_changed_at && p.iat < Number(a.password_changed_at)) return res.status(401).json({ error: 'Please sign in again.' });
@@ -119,6 +123,12 @@ router.post('/platform/2fa/confirm', limiter(10), asyncH(requireEnrollOrAdmin), 
 router.use('/platform', requirePlatformAdmin);
 
 router.get('/platform/me', (req, res) => res.json({ admin: req.admin }));
+router.post('/platform/logout', asyncH(async (req, res) => {
+  await revokeToken(req.session.token, req.session.exp);
+  await audit(req, null, 'logout');
+  res.json({ ok: true });
+}));
+router.use('/platform/incidents', incidents);
 
 router.get('/platform/overview', asyncH(async (req, res) => {
   const [byStatus] = await platform.query('SELECT status, COUNT(*) AS n FROM organizations GROUP BY status');

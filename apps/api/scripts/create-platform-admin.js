@@ -5,25 +5,18 @@
 // to have a strong one generated and shown once in this terminal. Nothing is passed on the command line or written to a file.
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
-import readline from 'node:readline';
-import { Writable } from 'node:stream';
 import { platform } from '../src/db/platform.js';
+import { hidden } from './lib/prompt.js';
 
 const args = process.argv.slice(2);
 const email = (args.find((a) => !a.startsWith('--')) || '').trim().toLowerCase();
 const reset2fa = args.includes('--reset-2fa');
 
-function hidden(label) {
-  if (!process.stdin.isTTY) throw new Error('Run this in a terminal, or set PLATFORM_ADMIN_PASSWORD.');
-  const rl = readline.createInterface({ input: process.stdin, output: new Writable({ write: (_c, _e, done) => done() }), terminal: true });
-  rl.on('SIGINT', () => { process.stdout.write('\nCancelled.\n'); process.exit(130); });
-  return new Promise((resolve) => { process.stdout.write(label); rl.question('', (a) => { process.stdout.write('\n'); rl.close(); resolve(a); }); });
-}
-
 try {
   if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error('Usage: npm run create-platform-admin -- <email> [--reset-2fa]');
   let pw = process.env.PLATFORM_ADMIN_PASSWORD, generated = false;
   if (!pw) {
+    if (!process.stdin.isTTY) throw new Error('Run this in a terminal, or set PLATFORM_ADMIN_PASSWORD.');
     pw = await hidden('Password (min 12 characters; press Enter to generate one): ');
     if (!pw) { pw = crypto.randomBytes(18).toString('base64url'); generated = true; }
     else if ((await hidden('Type it again: ')) !== pw) throw new Error('The two passwords do not match.');

@@ -54,6 +54,6 @@ Not yet exercised: real Razorpay, MySQL 8, real Expo/WhatsApp/Anthropic calls, r
 
 ## Needs a decision or action from you
 - Razorpay account, live/test keys, plan and webhook; seller GSTIN and registered address for invoices.
-- An SMTP provider (otherwise verification and reset emails are only logged), `APP_URL`, and a cron entry for the daily backup.
+- An SMTP provider (otherwise verification and reset emails are not sent), `APP_URL`, and a cron entry for the daily backup.
 - Create your operator login: `npm run create-platform-admin <email>` then open `/platform`.
 - Rotate the secrets exposed in `OFFBOARDING_HANDOFF.md`.
