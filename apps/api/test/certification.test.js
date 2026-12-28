@@ -188,4 +188,7 @@ test('in production, an email that cannot be sent never leaves its link in the l
   const code = "const { sendMail } = await import('./src/mail/mailer.js'); await sendMail({ to: 'someone@example.com', subject: 'Reset', text: 'https://x/reset?token=SECRET' });";
   const { stderr } = await run(process.execPath, ['--input-type=module', '-e', code], { cwd, env: { ...process.env, NODE_ENV: 'production', SMTP_HOST: '' } });
   assert.match(stderr, /not sent: Reset/); assert.doesNotMatch(stderr, /SECRET|someone|example\.com/);
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mail-')), 'storage');
+  const dev = await run(process.execPath, ['--input-type=module', '-e', code], { cwd, env: { ...process.env, NODE_ENV: 'development', SMTP_HOST: '', STORAGE_DIR: dir } });
+  assert.doesNotMatch(dev.stderr, /SECRET/); assert.match(fs.readFileSync(path.join(dir, 'dev-mail.txt'), 'utf8'), /someone@example\.com[^]*SECRET/, 'a developer can still open the link');
 });

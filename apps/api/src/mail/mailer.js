@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import nodemailer from 'nodemailer';
 import { config } from '../config.js';
 
@@ -24,9 +26,12 @@ export async function sendMail({ to, subject, text, html }) {
   if (!config.SMTP_HOST) {
     outbox.push({ to, subject, text, html, at: Date.now() });
     if (outbox.length > 200) outbox.shift();
-    // The text can hold a working reset link, so only a developer's own machine prints it.
-    if (config.NODE_ENV === 'production') console.warn(`[mail] SMTP not configured, not sent: ${oneLine(subject)}`);
-    else if (config.NODE_ENV !== 'test') console.warn(`[mail] SMTP not configured, not sent. To: ${to} | ${subject}\n${text}`);
+    // The text can hold a working reset link, so it never goes to a log. On a developer's own machine it goes to a file in the storage folder.
+    if (config.NODE_ENV === 'development') {
+      fs.mkdirSync(config.STORAGE_DIR, { recursive: true });
+      fs.appendFileSync(path.join(config.STORAGE_DIR, 'dev-mail.txt'), `To: ${to}\nSubject: ${subject}\n\n${text}\n\n----\n`, { mode: 0o600 });
+    }
+    if (config.NODE_ENV !== 'test') console.warn(`[mail] SMTP not configured, not sent: ${oneLine(subject)}${config.NODE_ENV === 'development' ? ' (see dev-mail.txt in the storage folder)' : ''}`);
     return false;
   }
   try {
