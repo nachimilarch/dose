@@ -65,5 +65,5 @@ Made by scripts/evidence.js. Reviewed by: ____________________  Date: __________
 | incidents.csv | ${counts.incidents} | Each one closed, with its cause and what changed |
 | operator-activity.csv | ${counts['operator-activity']} | Support access and changes you recognise |
 `, { mode: 0o600 });
-console.log(`Evidence written to ${dir}`);
+console.log(`Evidence written to ${process.argv[2] ? 'the folder you named' : `evidence/${day}, beside the storage folder`}.`);
 await closeAllTenantPools(); await platform.end();

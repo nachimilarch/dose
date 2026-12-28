@@ -16,8 +16,8 @@ let transport;
 const getTransport = () =>
   (transport ??= nodemailer.createTransport(smtpOptions({ host: config.SMTP_HOST, port: config.SMTP_PORT, secure: config.SMTP_SECURE, user: config.SMTP_USER, pass: config.SMTP_PASS })));
 
-/** Logs are kept for months: they get enough to trace a message, not the person's whole address. */
-const masked = (to) => String(to).replace(/^(.).*(@.*)$/, '$1***$2');
+/** Logs are kept for months, so they name the kind of message and the mail server's code, never the person or the server's own words (which quote the address). */
+const oneLine = (s) => String(s).replace(/[\r\n]+/g, ' ');
 
 /** Sends an email. Never throws: a mail problem must not break signup or reset; it is logged instead. Returns true if handed off. */
 export async function sendMail({ to, subject, text, html }) {
@@ -25,7 +25,7 @@ export async function sendMail({ to, subject, text, html }) {
     outbox.push({ to, subject, text, html, at: Date.now() });
     if (outbox.length > 200) outbox.shift();
     // The text can hold a working reset link, so only a developer's own machine prints it.
-    if (config.NODE_ENV === 'production') console.warn(`[mail] SMTP not configured, not sent. To: ${masked(to)} | ${subject}`);
+    if (config.NODE_ENV === 'production') console.warn(`[mail] SMTP not configured, not sent: ${oneLine(subject)}`);
     else if (config.NODE_ENV !== 'test') console.warn(`[mail] SMTP not configured, not sent. To: ${to} | ${subject}\n${text}`);
     return false;
   }
@@ -33,7 +33,7 @@ export async function sendMail({ to, subject, text, html }) {
     await getTransport().sendMail({ from: config.MAIL_FROM, to, subject, text, html });
     return true;
   } catch (e) {
-    console.error(`[mail] failed to send "${subject}" to ${masked(to)}: ${e.message}`);
+    console.error(`[mail] failed to send "${oneLine(subject)}": ${oneLine(e.code ?? 'unknown')} ${Number(e.responseCode) || ''}`);
     return false;
   }
 }

@@ -149,9 +149,9 @@ test('settings file: replaces, adds and keeps passwords exactly, for the owner o
     assert.deepEqual(dotenv.parse(fs.readFileSync(f)), { PORT: '8100', SMTP_PASS, SMTP_HOST: 'mail.example.com' });
   }
   assert.ok(fs.readFileSync(f, 'utf8').startsWith('# note\n')); assert.equal(fs.statSync(f).mode & 0o777, 0o600);
-  const before = fs.readFileSync(f, 'utf8');
+  const read = () => fs.readFileSync(f, 'utf8'), before = read();
   assert.throws(() => setEnv(f, { SMTP_PASS: '\'`"' })); assert.throws(() => setEnv(f, { SMTP_PASS: 'a\nB=1' }));
-  assert.equal(fs.readFileSync(f, 'utf8'), before);
+  assert.equal(read(), before);
 });
 
 /** A tiny mail server: accepts one password, keeps the messages. */
@@ -187,5 +187,5 @@ test('email set-up: a wrong password changes nothing; a right one sends a test a
 test('in production, an email that cannot be sent never leaves its link in the logs', async () => {
   const code = "const { sendMail } = await import('./src/mail/mailer.js'); await sendMail({ to: 'someone@example.com', subject: 'Reset', text: 'https://x/reset?token=SECRET' });";
   const { stderr } = await run(process.execPath, ['--input-type=module', '-e', code], { cwd, env: { ...process.env, NODE_ENV: 'production', SMTP_HOST: '' } });
-  assert.match(stderr, /not sent\. To: s\*\*\*@example\.com/); assert.doesNotMatch(stderr, /SECRET|someone@/);
+  assert.match(stderr, /not sent: Reset/); assert.doesNotMatch(stderr, /SECRET|someone|example\.com/);
 });
