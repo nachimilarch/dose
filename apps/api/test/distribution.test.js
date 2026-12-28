@@ -238,3 +238,10 @@ test('secondary sales roll into the monthly target achievement', async () => {
   assert.deepEqual([t.target_qty, t.achieved_qty], [100, 45], 'target kept, achievement recomputed');
   assert.equal((await call('/api/secondary-sales', { token: mgr })).body.length, 2);
 });
+
+test('more bills and notes at once than the company has database connections: all are saved, none waits forever', { timeout: 20_000 }, async () => {
+  const lines = [{ batchId: id.bA, qty: 1 }];
+  const all = await Promise.all(Array.from({ length: 12 }, () => [post('/api/invoices', admin, { partyId: id.ka, allowNegativeStock: true, lines }), post('/api/notes/credit', admin, { partyId: id.ka, lines })]).flat());
+  assert.deepEqual([...new Set(all.map((r) => r.status))], [201]);
+  assert.equal(new Set(all.map((r) => r.body.invoiceNo ?? r.body.noteNo)).size, 24);
+});

@@ -27,6 +27,8 @@ Files are encrypted before they leave the server. The nightly job opens each new
   The server cannot report its own death, so this one is not optional.
 
 ## 3. Node version and cron (India time)
+The times below are India time. This server's clock is UTC and its cron ignores `CRON_TZ`, so write each line 5 hours 30 minutes earlier: 02:00 India time is `30 20 * * *`.
+
 DOSE needs Node 22. Other apps on the server use its default Node, so DOSE has its own at `/opt/node22/bin/node`:
 pm2 must run `dose-api` with it, and so must every DOSE cron line below (`node` there means that path).
 `deploy-ec2.sh` checks this and stops if it is not so. Do not remove `/opt/node22`.

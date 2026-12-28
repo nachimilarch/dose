@@ -76,11 +76,14 @@ after(async () => {
   server.close();
 });
 
-test('visits: only assigned doctors, no future dates, retried uploads do not duplicate', async () => {
+test('visits: only assigned doctors, no future dates, retried uploads do not duplicate', { timeout: 20_000 }, async () => {
   const ok = await call('/api/visits', { token: rep, method: 'POST', json: { ...AT, doctorId: ids.doc, outcome: 'Will prescribe', clientRef: 'abcd1234-ref' } });
   assert.equal(ok.status, 201);
   const retry = await call('/api/visits', { token: rep, method: 'POST', json: { ...AT, doctorId: ids.doc, clientRef: 'abcd1234-ref' } });
   assert.equal(retry.status, 200);
+  // a phone back online sends everything again at once: more than the company's database connections
+  const burst = await Promise.all(Array.from({ length: 12 }, () => call('/api/visits', { token: rep, method: 'POST', json: { ...AT, doctorId: ids.doc, clientRef: 'abcd1234-ref' } })));
+  assert.ok(burst.every((r) => r.status === 200 && r.body.id === ok.body.id));
   assert.equal(retry.body.duplicate, true);
   assert.equal(retry.body.id, ok.body.id);
   assert.equal((await call('/api/visits', { token: rep, method: 'POST', json: { ...AT, doctorId: ids.doc2 } })).status, 403);
