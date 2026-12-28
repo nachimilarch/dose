@@ -38,7 +38,7 @@ router.post('/invoices', admin, async (req, res) => {
   const out = await tx(req.db, async (conn) => {
     const [[party]] = await conn.query("SELECT * FROM parties WHERE id = ? AND type = 'customer' AND is_active = 1", [d.partyId]);
     if (!party) throw new BookError('Customer not found', 404);
-    const intra = await isIntra(req.db, party);
+    const intra = await isIntra(conn, party);
     const negative = [];
     const priced = [];
     for (const l of merged.values()) {
@@ -58,7 +58,7 @@ router.post('/invoices', admin, async (req, res) => {
     }
     const taxable = r2(priced.reduce((s, l) => s + l.taxable, 0)), gst = r2(priced.reduce((s, l) => s + l.gst, 0));
     const exact = r2(taxable + gst), grand = Math.round(exact), roundOff = r2(grand - exact);
-    const prefix = (await sellerInfo(req.db)).invoice_prefix || '';
+    const prefix = (await sellerInfo(conn)).invoice_prefix || '';
     const seq = await nextNumber(conn, `invoice:${fy(date)}`);
     const no = `${prefix}${fy(date)}/${seq}`;
     const [inv] = await conn.query(
@@ -144,7 +144,7 @@ router.post('/notes/:kind', admin, async (req, res) => {
   const out = await tx(req.db, async (conn) => {
     const [[party]] = await conn.query('SELECT * FROM parties WHERE id = ? AND type = ?', [d.partyId, K.party]);
     if (!party) throw new BookError(`${K.party[0].toUpperCase()}${K.party.slice(1)} not found`, 404);
-    const intra = await isIntra(req.db, party);
+    const intra = await isIntra(conn, party);
     const lines = [];
     for (const l of d.lines) {
       const [[b]] = await conn.query('SELECT b.id, b.product_id, b.batch, b.cost, COALESCE(b.pts, p.pts) AS pts, p.name, p.gst_percent FROM stock_batches b JOIN products p ON p.id = b.product_id WHERE b.id = ? FOR UPDATE', [l.batchId]);

@@ -2,7 +2,7 @@ import { config } from '../config.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const wrap = (title, bodyHtml) =>
-  `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#161a22"><h2 style="margin:0 0 12px">${esc(title)}</h2>${bodyHtml}<p style="color:#6b7280;font-size:12px;margin-top:28px">Sent by DOSE. If you did not expect this email, you can ignore it.</p></div>`;
+  `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#161a22"><h2 style="margin:0 0 12px">${esc(title)}</h2>${bodyHtml}<p style="color:#6b7280;font-size:12px;margin-top:28px">Sent by DOSE. This address only sends, so replies do not reach anyone. If you did not expect this email, you can ignore it.</p></div>`;
 const button = (url, label) => `<p><a href="${esc(url)}" style="display:inline-block;background:#5B52A3;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">${esc(label)}</a></p><p style="font-size:13px;color:#6b7280">Or paste this link into your browser:<br>${esc(url)}</p>`;
 
 export const appLink = (path, params) => `${config.APP_URL.replace(/\/$/, '')}${path}?${new URLSearchParams(params)}`;

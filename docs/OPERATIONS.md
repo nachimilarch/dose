@@ -20,12 +20,15 @@ Files are encrypted before they leave the server. The nightly job opens each new
 
 ## 2. Email and alerts (once)
 - Email, from a terminal on the server. It asks for the mailbox password without showing it, signs in, sends you a test, then saves:
-  `node scripts/setup-email.js --host <mail server> --port 465 --user <mailbox> --test <your address> --alert <who gets woken up>`, then `pm2 restart dose-api`.
+  `node scripts/setup-email.js --host email-smtp.ap-south-1.amazonaws.com --user <SES SMTP user name> --from <sender address> --test <your address> --alert <who gets woken up>`, then `pm2 restart dose-api`.
+- DOSE sends through Amazon SES (Mumbai) and receives nothing: there is no mailbox behind the sender address, so replies bounce.
 - `--alert` above sets `ALERT_EMAIL`. The health check below also reminds that person of incident deadlines.
 - An outside monitor (any uptime service) on `https://<host>/api/health`, every 5 minutes. It answers 503 when the database is down.
   The server cannot report its own death, so this one is not optional.
 
 ## 3. Node version and cron (India time)
+The times below are India time. This server's clock is UTC and its cron ignores `CRON_TZ`, so write each line 5 hours 30 minutes earlier: 02:00 India time is `30 20 * * *`.
+
 DOSE needs Node 22. Other apps on the server use its default Node, so DOSE has its own at `/opt/node22/bin/node`:
 pm2 must run `dose-api` with it, and so must every DOSE cron line below (`node` there means that path).
 `deploy-ec2.sh` checks this and stops if it is not so. Do not remove `/opt/node22`.
@@ -44,7 +47,7 @@ Add the event `refund.processed` to the existing webhook. A refund then gets its
 | Restore drill | `node scripts/restore-drill.js --offsite`: loads each newest backup into a spare database, compares it and drops it | Kept with the backup, and in the evidence pack |
 | Evidence pack | `node scripts/evidence.js`: access list, backups, drills, retention, incidents, operator activity | The folder, with your signature on `summary.md` |
 | Server | `sudo bash scripts/server-check.sh`: clock, SSH, updates, log keeping, open ports, TLS | The output, with nothing marked FIX |
-| Who has access | `access.csv` in the evidence pack, plus SSH keys, AWS, Cloudflare, GitHub and Titan users. Remove whoever no longer needs it | The list, signed off |
+| Who has access | `access.csv` in the evidence pack, plus SSH keys, AWS, Cloudflare and GitHub users. Remove whoever no longer needs it | The list, signed off |
 | Package list (SBOM) | Download it from the newest "Security" run on GitHub | With each release |
 | Packages | The weekly CI run, or `npm audit` in both apps | Fix high ones within 30 days, critical within 7 |
 

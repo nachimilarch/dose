@@ -288,7 +288,7 @@ router.post('/visits', async (req, res) => {
   } catch (e) {
     await conn.rollback();
     if (e.code === 'ER_DUP_ENTRY') {
-      const [[prev]] = await req.db.query('SELECT id FROM dcr_visits WHERE user_id = ? AND client_ref = ?', [req.user.id, d.clientRef ?? '']);
+      const [[prev]] = await conn.query('SELECT id FROM dcr_visits WHERE user_id = ? AND client_ref = ?', [req.user.id, d.clientRef ?? '']);
       if (prev) return res.status(200).json({ id: prev.id, duplicate: true });
     }
     throw e;

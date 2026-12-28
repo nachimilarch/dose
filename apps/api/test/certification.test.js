@@ -174,13 +174,17 @@ test('email set-up: a wrong password changes nothing; a right one sends a test a
   const m = await mailServer('Right-pass 1');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mail-'));
   fs.writeFileSync(path.join(dir, '.env'), 'PORT=8100\n');
-  const go = (pass) => run(process.execPath, [path.join(cwd, 'scripts/setup-email.js'), '--host', '127.0.0.1', '--port', String(m.port), '--user', 'no-reply@example.com', '--test', 'me@example.com', '--alert', 'ops@example.com'], { cwd: dir, env: { ...process.env, SMTP_PASS_INPUT: pass } });
+  const go = (pass, ...more) => run(process.execPath, [path.join(cwd, 'scripts/setup-email.js'), '--host', '127.0.0.1', '--port', String(m.port), '--user', 'no-reply@example.com', '--test', 'me@example.com', '--alert', 'ops@example.com', ...more], { cwd: dir, env: { ...process.env, SMTP_PASS_INPUT: pass } });
   await assert.rejects(go('Wrong-pass'), (e) => /Nothing was changed/.test(e.stderr) && !e.stderr.includes('Wrong-pass'));
   assert.equal(fs.readFileSync(path.join(dir, '.env'), 'utf8'), 'PORT=8100\n');
   const { stdout } = await go('Right-pass 1');
   assert.ok(!stdout.includes('Right-pass')); assert.equal(m.got.length, 1); assert.match(m.got[0], /From: DOSE <no-reply@example\.com>/);
   const saved = dotenv.parse(fs.readFileSync(path.join(dir, '.env')));
   assert.deepEqual([saved.SMTP_USER, saved.SMTP_PASS, saved.SMTP_SECURE, saved.ALERT_EMAIL], ['no-reply@example.com', 'Right-pass 1', 'false', 'ops@example.com']);
+  // a sending service: the sign-in name is not an address, so the sender is given separately
+  await assert.rejects(go('Right-pass 1', '--user', 'AKIAEXAMPLE'), /Usage/);
+  await go('Right-pass 1', '--user', 'AKIAEXAMPLE', '--from', 'no-reply@example.com');
+  assert.match(m.got[1], /From: DOSE <no-reply@example\.com>/); assert.equal(dotenv.parse(fs.readFileSync(path.join(dir, '.env'))).SMTP_USER, 'AKIAEXAMPLE');
   m.close(); fs.rmSync(dir, { recursive: true });
 });
 
