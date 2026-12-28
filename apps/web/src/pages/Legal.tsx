@@ -94,10 +94,9 @@ const BODY: Record<string, () => ReactNode> = {
       <h2>Who sees it</h2>
       <p>Only the users your company authorises, according to their role. {BIZ.legalName} staff access a company’s data only to provide support or fix problems, and the company is told when an administrator session is used. We share data only with service providers needed to run {BIZ.brand}, and where the law requires:</p>
       <ul>
-        <li><strong>Amazon Web Services</strong> (Mumbai region, India): hosting and backups.</li>
+        <li><strong>Amazon Web Services</strong> (Mumbai region, India): hosting, backups, and sending account, billing and alert emails.</li>
         <li><strong>Razorpay</strong> (India): subscription payments.</li>
         <li><strong>Cloudflare</strong>: protects the site and passes each request on to our server in Mumbai. Traffic is encrypted on both sides, but is handled in Cloudflare’s network, which has locations in India and abroad, and visitors’ internet addresses are seen there.</li>
-        <li><strong>Titan</strong>: our email provider, for account, billing and alert emails. It handles the recipient’s name, email address and the message, and may do so outside India.</li>
         <li><strong>Anthropic</strong> (United States): only if an administrator of your company turns on the optional AI assistant, which is off until then. When a user asks it a question, the question as typed, recent messages in that chat, and the names, designations and work figures (calls, attendance, RCPA, targets, pending claims) of the people that user can already see are sent to answer it. We do not add doctor and chemist details, phone numbers or locations, but anything a user types is sent. This is a transfer outside India, and an administrator can turn it off at any time.</li>
       </ul>
       <h2>Storage and security</h2>
@@ -132,7 +131,7 @@ const BODY: Record<string, () => ReactNode> = {
       <h2>5. Sub-processors</h2>
       <p>We use the providers listed in the <Link to="/privacy">Privacy Policy</Link>. We will give at least 30 days’ notice on this page before adding a new provider that processes customer personal data, and the customer may stop using {BIZ.brand} if it objects.</p>
       <h2>6. Data outside India</h2>
-      <p>Customer data is stored in India. Requests pass through Cloudflare’s network and emails through Titan, which may handle them outside India. The optional AI assistant is off until an administrator of the customer turns it on. It then sends limited data to Anthropic in the United States when a user asks it a question, as described in the Privacy Policy. We will follow any restriction the Government of India places on transfers to particular countries.</p>
+      <p>Customer data is stored in India. Requests pass through Cloudflare’s network, which may handle them outside India. The optional AI assistant is off until an administrator of the customer turns it on. It then sends limited data to Anthropic in the United States when a user asks it a question, as described in the Privacy Policy. We will follow any restriction the Government of India places on transfers to particular countries.</p>
       <h2>7. Breaches</h2>
       <p>We will tell the customer without undue delay after becoming aware of a personal data breach affecting its data, and give the information it needs to inform the Data Protection Board and affected people.</p>
       <h2>8. Requests and help</h2>
